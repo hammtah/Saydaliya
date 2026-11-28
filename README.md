@@ -39,7 +39,7 @@ Use two terminals.
 
 1. `python load/consumer.py` (terminal 1)
 2. `python load/simulator.py burst --count 5` (terminal 2)
-3. `python load/filters.py open`: the 5 pharmacies are now in the list.
+3. `python load/filters.py open --limit 5`: the 5 pharmacies are now in the list.
 
 ## Useful to know
 
@@ -47,3 +47,24 @@ Use two terminals.
 - **Clear simulated duty data:** `docker exec pharmacy-db psql -U pharma -d pharmacy -c "DELETE FROM duty_rota WHERE source = 'simulator'"`
 - **Reset everything:** `docker compose down -v`, then start again from `docker compose up -d`.
 - The message formats are in `docs/data-contract.md`. Do not change them without telling the team.
+
+# Run on the new setup
+
+```bash
+python -m pip install -r requirements.txt
+docker compose up -d --wait --wait-timeout 180 db kafka
+docker compose exec -T db sh -ec 'until pg_isready -h 127.0.0.1 -U pharma -d pharmacy; do sleep 1; done'
+docker compose run --rm kafka-init
+docker compose --profile tools run --rm seed
+```
+
+verify setup
+
+```bash
+docker compose ps -a
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --describe --topic duty-rota
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --describe --topic confirmations
+docker compose exec -T db psql -U pharma -d pharmacy -c "SELECT id, name, has_active_24h_duty FROM v_open_now ORDER BY id"
+python load/filters.py open --limit 20
+python load/filters.py 24h --limit 20
+```
