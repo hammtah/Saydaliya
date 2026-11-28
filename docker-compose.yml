@@ -69,7 +69,7 @@ services:
     environment:
       PGPASSWORD: pharma
     volumes:
-      - ./sql:/sql:z
+      - ./sql:/sql:ro,z
     entrypoint:
       - sh
       - -ec
