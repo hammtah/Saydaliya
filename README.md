@@ -2,7 +2,8 @@
 
 Une API FastAPI et une application mobile React Native, Expo et TypeScript pour
 les trois slices. L'API propose `GET /health` et la recherche nearest de la
-Slice C. Le mobile reste l'accueil minimal du socle : aucun écran nearest ajouté.
+Slice C. Le mobile b1 recherche depuis une position fixe de démonstration et
+affiche la première pharmacie ; il conserve jusqu'à trois résultats en mémoire.
 Le contrôle `/health` ne vérifie ni PostgreSQL ni Kafka et ne nécessite pas Docker.
 
 **Avant de contribuer, lire [l'architecture commune](docs/architecture.md)**,
@@ -73,11 +74,16 @@ relancer explicitement son propre processus avec `--host 0.0.0.0` à la place de
 `--host 127.0.0.1`. Aucun réglage automatique du pare-feu n'est effectué.
 
 Sur téléphone : installer Expo Go compatible, lancer `npm start`, scanner le QR
-code et appuyer sur **Tester l'API**. Sur émulateur : installer Android Studio,
+code et appuyer sur **Trouver la pharmacie la plus proche**. Sur émulateur : installer Android Studio,
 configurer le SDK et démarrer un appareil virtuel, puis lancer `npm run android`.
-Attendu : l'accueil affiche que l'API répond. API arrêtée ou adresse incorrecte :
-un message d'erreur apparaît, avec un délai maximal de huit secondes pour la requête.
-Après changement d'environnement, recharger complètement l'application.
+Attendu : une fiche indique nom, adresse, téléphone ou « non disponible », et
+distance à vol d'oiseau. API arrêtée ou adresse incorrecte : un message dédié
+apparaît. Le délai de la requête est limité à huit secondes.
+Après changement de `EXPO_PUBLIC_API_URL` dans `.env.local`, un **rechargement
+complet** d'Expo Go est requis, pas seulement Fast Refresh. Redémarrer Metro
+n'est normalement pas nécessaire ; en cas de doute, Ctrl+C puis
+`npm start -- --clear`, et recharger l'application. Ces valeurs sont intégrées
+au bundle ; modifier la variable ne change pas un bundle déjà exporté.
 
 Une connexion LAN peut nécessiter que le pare-feu autorise Python et Metro sur
 le réseau privé ; vérifier cela manuellement avec l'équipe, sans désactiver le
@@ -106,12 +112,109 @@ Depuis `mobile/` :
 npm run typecheck
 npm run check:expo
 npx expo-doctor
+node --test src/features/nearest/nearest.test.cjs
 ```
 
 `npm run check:expo` vérifie les versions attendues par le SDK, sans les corriger.
 Pour ajouter une bibliothèque native Expo, utiliser `npx expo install <paquet>`
 et inclure le fichier de verrouillage dans la pull request. Un contrôle de
 compatibilité réussi ne remplace pas un essai Android/iOS.
+
+## Mobile b1 — position fixe et premier résultat
+
+La seule position de démonstration du code mobile est définie dans
+`mobile/src/features/nearest/SearchProvider.tsx` : latitude **33.59**, longitude
+**-7.62**. Elle est indiquée à l'accueil et sur le résultat. Aucune permission
+de géolocalisation n'est demandée. La recherche appelle exclusivement
+`GET /api/pharmacies/nearest` avec `filter=open`, via le client HTTP commun.
+
+Le provider conserve la session en mémoire et empêche les requêtes simultanées.
+Chaque nouvelle recherche efface immédiatement les anciens résultats. Un échec
+ne conserve aucune ancienne fiche. Une liste vide est un état normal, pas une
+erreur. Le bouton Réessayer réutilise la même page et la même session. La route
+`result` ouverte sans recherche en mémoire propose un retour à l'accueil.
+L'accueil utilise un verrou immédiat et `router.navigate`, pas des `push` répétés.
+Recharger complètement l'application efface cette session.
+
+Le mobile distingue : URL absente, URL invalide, serveur injoignable, délai
+dépassé et HTTP 503. Les tests Node exercent le client HTTP et cette session,
+dont un vrai délai de huit secondes avec un serveur local. Ils n'exécutent pas
+les gestes, la navigation native ni le rendu sur téléphone.
+
+### Essai sur téléphone avec quatre pharmacies jetables
+
+Ce protocole n'insère rien dans la base personnelle. Il réutilise le projet
+protégé des tests nearest, avec PostGIS en tmpfs et quatre pharmacies fictives.
+Ne pas lancer le seed du projet ni les scripts `demo/` pour cet essai.
+
+1. Démarrer Docker Desktop. Depuis la racine, dans un terminal dédié :
+
+   ```powershell
+   .\.venv\Scripts\python.exe -B tests/test_nearest.py --demo --duration 600 --api-host 0.0.0.0 --api-port 8000
+   ```
+
+   Le lanceur démarre Uvicorn sur `0.0.0.0:8000` et définit `DATABASE_URL`
+   **uniquement dans ce processus API**, vers sa base isolée. Le mot de passe
+   temporaire est généré à l'exécution ; aucun identifiant personnel dans Git.
+   Si 8000 est occupé, le lanceur refuse : il n'arrête aucun processus existant.
+   Choisir par exemple 8001 et adapter également l'URL mobile, ou arrêter
+   soi-même son ancien processus API. Les options réseau n'affectent pas les tests
+   normaux et leur API demeure en boucle locale par défaut.
+
+2. Téléphone et PC sur le même réseau privé. Depuis le navigateur du téléphone,
+   ouvrir `http://<IP_LAN_DU_PC>:8000/health` : attendu `{"status":"ok"}`.
+   Le pare-feu n'est pas modifié par le projet. En cas de blocage, faire vérifier
+   les autorisations de Python/Metro sur le réseau privé ; ne pas le désactiver.
+
+3. Dans `mobile/.env.local`, conserver uniquement l'adresse adaptée au poste :
+
+   ```dotenv
+   EXPO_PUBLIC_API_URL=http://<IP_LAN_DU_PC>:8000
+   ```
+
+   `DATABASE_URL` reste côté serveur, jamais dans le mobile. L'IP personnelle
+   reste dans le fichier ignoré. Pour une API démarrée manuellement sur une base
+   déjà prête, le terminal serveur doit définir lui-même `DATABASE_URL` comme
+   indiqué dans la section API ; cela ne crée pas de données de démonstration.
+
+4. Dans un autre terminal :
+
+   ```powershell
+   cd mobile
+   npm start -- --clear
+   ```
+
+   Scanner le QR code dans Expo Go compatible SDK 58. Vérifier la position de
+   démo, puis appuyer deux fois rapidement sur le bouton : une seule page résultat
+   et une seule recherche doivent apparaître.
+
+5. Attendu : **NEAREST DEMO 1**, adresse fictive, téléphone « non disponible »,
+   environ **1,11 km à vol d'oiseau**. Les trois IDs conservés sont `[1,2,3]` ;
+   seule la première fiche est affichée. Revenir à l'accueil et refaire une
+   recherche ; vérifier qu'aucune ancienne fiche ne reste visible pendant l'attente.
+   Pour le cas sans session, ouvrir à froid le lien Expo Go
+   `exp://<IP_LAN_DU_PC>:8081/--/result` (adapter le port Metro indiqué par Expo).
+   Le chemin `/--/result` ouvre directement la route ; le retour à l'accueil
+   doit être proposé. Le schéma personnalisé de l'app ne remplace pas `exp://`
+   dans Expo Go. Le démarrage à froid et ce lien restent à vérifier sur appareil.
+
+6. À la fin des dix minutes ou avec Ctrl+C, le lanceur arrête uniquement son API
+   et retire uniquement son projet de données jetable. Pour tester « API
+   inaccessible », réessayer dans l'app après l'arrêt. La liste vide, le 503,
+   l'URL absente et le délai sont aussi couverts par les tests automatisés ;
+   leur rendu et les gestes restent à vérifier sur téléphone.
+
+**HTTP et Expo Go :** l'application utilise `fetch` et accepte HTTP/HTTPS pour
+son URL configurée. Le manifeste Android d'Expo Go consulté autorise le trafic
+HTTP ; aucun plugin ni dépendance native n'est ajouté pour cela. `app.config.ts`
+ne remplace pas le manifeste de l'application Expo Go installée. Le Wi-Fi, les
+permissions locales et le comportement du téléphone doivent encore être testés
+avec ce protocole ; un test Node ou un bundle Android ne les valide pas.
+Une future version installable aura sa propre politique HTTP/HTTPS à vérifier.
+
+Références : [variables Expo et rechargement](https://docs.expo.dev/guides/environment-variables/),
+[navigation Expo Router](https://docs.expo.dev/router/basics/navigation/),
+[manifeste officiel Expo Go](https://github.com/expo/expo/blob/main/template-files/android/AndroidManifest.xml).
 
 ## API nearest — Slice C, étape a
 

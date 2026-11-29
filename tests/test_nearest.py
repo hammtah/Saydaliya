@@ -267,17 +267,22 @@ class IntegrationTests(unittest.TestCase):
         print(f"Distance example: API sphere={sphere:.6f} m; CLI unchanged spheroid={spheroid:.6f} m.", flush=True)
 
 
-def demo(environment, duration):
+def demo(environment, duration, host="127.0.0.1", port=None):
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+        try:
+            sock.bind((host, 0 if port is None else port))
+        except OSError:
+            raise RuntimeError("Demo API port unavailable; no existing process was stopped.") from None
         port = sock.getsockname()[1]
-    env = {**environment.env, "DATABASE_URL": environment.url}
+    env = {**environment.env, "DATABASE_URL": environment.url, "PYTHONUNBUFFERED": "1"}
     with tempfile.TemporaryFile(mode="w+t") as log:
         kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
-        api = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)],
+        api = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.main:app", "--host", host, "--port", str(port)],
                                cwd=ROOT, env=env, stdout=log, stderr=log, **kwargs)
         try:
-            deadline = time.monotonic() + 20
+            # Process startup can be slow on Windows, especially during a Metro export.
+            # This is not the mobile request deadline, which remains eight seconds.
+            deadline = time.monotonic() + 60
             while True:
                 try:
                     with urlopen(f"http://127.0.0.1:{port}/health", timeout=1):
@@ -285,9 +290,12 @@ def demo(environment, duration):
                 except OSError:
                     if api.poll() is not None or time.monotonic() > deadline:
                         log.seek(0)
-                        raise RuntimeError("Demo API did not start: " + log.read())
+                        raise RuntimeError(f"Demo API did not start within 60s (exit={api.poll()}): " + log.read())
                     time.sleep(0.2)
             print("Demo fixtures: 1=24h active, 2=12h active, 3=12h active, 4=24h active; no confirmations.", flush=True)
+            print("DATABASE_URL injected only into this API process, pointing to its disposable test database.", flush=True)
+            if host == "0.0.0.0":
+                print(f"Private-network mobile URL: http://<IP_LAN_DU_PC>:{port}; firewall unchanged.", flush=True)
             for filter_name in ("open", "24h"):
                 url = f"http://127.0.0.1:{port}{URL}?lat=33.59&lon=-7.62&filter={filter_name}"
                 with urlopen(url, timeout=10) as response:
@@ -313,10 +321,16 @@ def main():
     parser.add_argument("--unit-only", action="store_true")
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--duration", type=int, default=60)
+    parser.add_argument("--api-host", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
+    parser.add_argument("--api-port", type=int)
     args = parser.parse_args()
     require_test_project(args.project)
     if not 1 <= args.duration <= 600 or (args.demo and args.unit_only):
         parser.error("duration must be 1..600; demo and unit-only are exclusive")
+    if args.api_port is not None and not 1 <= args.api_port <= 65535:
+        parser.error("api-port must be 1..65535")
+    if not args.demo and (args.api_host != "127.0.0.1" or args.api_port is not None):
+        parser.error("api-host and api-port are reserved for --demo")
     if not args.demo:
         result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(ValidationTests))
         if not result.wasSuccessful():
@@ -329,7 +343,7 @@ def main():
     try:
         environment.start()
         if args.demo:
-            demo(environment, args.duration)
+            demo(environment, args.duration, args.api_host, args.api_port)
         else:
             IntegrationTests.environment = environment
             result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(IntegrationTests))

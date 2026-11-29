@@ -8,7 +8,7 @@ gérés par le Compose existant.
 ## Arborescence cible
 
 **E** : existant conservé. **Socle** : présent dans le socle commun.
-**Présent** : implémenté depuis le socle, dans l'étape a de la Slice C.
+**Présent** : implémenté depuis le socle, dans les étapes a et b1 de la Slice C.
 **Prévu** : à créer seulement avec une fonctionnalité réelle ; ces fichiers et
 dossiers ne sont pas créés à l'avance. Les responsabilités désignent des slices,
 pas des personnes. « Commun, préparé par C » reste un module partagé.
@@ -54,12 +54,12 @@ Pharmacy-Garden/
 │   └── src/
 │       ├── app/
 │       │   ├── _layout.tsx               Socle · Commun — navigation et providers
-│       │   ├── index.tsx                 Socle · Commun — accueil ; assemblera A et C
-│       │   ├── result.tsx                Prévu · C — résultat et intégration des composants B
+│       │   ├── index.tsx                 Présent · Commun — accueil, recherche à position fixe
+│       │   ├── result.tsx                Présent · C — première fiche ; intégration B ultérieure
 │       │   └── coverage.tsx              Prévu · B — écran couverture
 │       ├── api/
 │       │   ├── client.ts                 Socle · Commun — HTTP, EXPO_PUBLIC_API_URL
-│       │   └── types.ts                  Prévu · Commun — types des réponses API
+│       │   └── types.ts                  Présent · Commun, préparé par C — types des réponses API
 │       ├── components/
 │       │   └── PharmacyMap.tsx           Prévu · Commun, préparé par A avec C — carte
 │       ├── hooks/
@@ -71,9 +71,10 @@ Pharmacy-Garden/
 │       │   │   └── ConfirmationAge.tsx      Prévu · B — fraîcheur du signalement
 │       │   ├── coverage/CoverageMap.tsx  Prévu · B — zones de couverture
 │       │   └── nearest/
-│       │       ├── SearchProvider.tsx    Prévu · C — résultats, position et index en mémoire
-│       │       ├── useNearest.ts         Prévu · C — accès à la session de recherche
-│       │       ├── PharmacyCard.tsx      Prévu · C — présentation du résultat
+│       │       ├── SearchProvider.tsx    Présent · C — session et position de démo unique
+│       │       ├── useNearest.ts         Présent · C — accès à la session de recherche
+│       │       ├── PharmacyCard.tsx      Présent · C — présentation du premier résultat
+│       │       ├── nearest.test.cjs      Présent · C — tests Node du client et de la session
 │       │       └── externalActions.ts   Prévu · C — appel, navigation et partage
 │       ├── i18n.ts                       Prévu · Commun, préparé par C — langue et RTL
 │       ├── locales/fr.json, ar.json      Prévu · Commun, préparé par C — traductions
@@ -134,9 +135,14 @@ couches ou de dossiers vides pour anticiper la suite.
   n'importent pas les écrans ni les fonctionnalités.
 
 Pour la V1, `result.tsx` lit la session de recherche mémorisée par
-`SearchProvider` : au plus trois résultats, la position et l'index courant.
-Passer à la pharmacie suivante avance cet index. Sans session, revenir à
-l'accueil ; liste épuisée, proposer une nouvelle recherche. Ne pas transporter
+`SearchProvider` : au plus trois résultats et la position. b1 affiche seulement
+le premier résultat avec une position fixe de démo définie une seule fois dans
+le provider. L'index et le passage à la pharmacie suivante sont prévus pour la
+suite, sans être implémentés maintenant. Sans session, revenir à l'accueil ;
+liste vide, proposer une nouvelle recherche sans la présenter comme une erreur.
+Toute nouvelle recherche efface l'ancien résultat ; un échec le laisse effacé.
+La session bloque les requêtes simultanées ; l'accueil bloque aussi les doubles
+ouvertures de route et utilise `navigate`. Ne pas transporter
 les objets complets dans l'URL. Un signalement accepté par l'API peut encore être
 en attente de traitement Kafka : B et l'écran doivent distinguer ces états.
 
@@ -169,5 +175,10 @@ fait séparément, avec conservation des données ; suivre le README.
 
 Discuter le changement avec l'équipe et mettre à jour ce document dans la même
 pull request. Le backend contient `/health` et l'API nearest (étape a de C).
-Le mobile reste l'accueil du socle qui appelle `/health` : aucun écran de
-recherche, géolocalisation ou autre fonctionnalité mobile n'est ajouté à cette étape.
+Le mobile b1 appelle nearest et affiche une première fiche à position fixe,
+avec des états de chargement, résultat vide et erreurs distinctes. Aucun accès
+GPS, carte, appel, navigation externe, partage, confirmation, filtre mobile,
+traduction ou thème sombre n'est ajouté. Les fichiers partagés modifiés pour b1
+sont le client HTTP, les types, l'accueil, le layout et la documentation.
+Le mode démo de `tests/test_nearest.py` accepte un hôte/port explicite pour
+l'essai téléphone sur base jetable ; les tests et leurs garde-fous sont conservés.
