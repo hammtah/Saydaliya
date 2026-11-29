@@ -1,9 +1,9 @@
 # Night Pharmacy Finder
 
 Une API FastAPI et une application mobile React Native, Expo et TypeScript pour
-les trois slices. Le socle actuel contient uniquement `GET /health` et un accueil
-mobile permettant de vérifier que l'API répond. Ce contrôle ne vérifie ni
-PostgreSQL ni Kafka et ne nécessite pas Docker.
+les trois slices. L'API propose `GET /health` et la recherche nearest de la
+Slice C. Le mobile reste l'accueil minimal du socle : aucun écran nearest ajouté.
+Le contrôle `/health` ne vérifie ni PostgreSQL ni Kafka et ne nécessite pas Docker.
 
 **Avant de contribuer, lire [l'architecture commune](docs/architecture.md)**,
 le [brief](docs/saydaliya.md) et le [contrat de données](docs/data-contract.md).
@@ -33,11 +33,12 @@ Terminal 1, environnement local et API :
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
 `GET http://localhost:8000/health` doit répondre `{"status":"ok"}` avec HTTP 200.
-Il n'y a pas d'autre endpoint, y compris `/docs`, dans ce socle.
+La recherche est décrite ci-dessous. Les endpoints `/docs` et `/openapi.json`
+restent désactivés.
 Arrêter ce processus avec Ctrl+C.
 
 Terminal 2, mobile :
@@ -66,6 +67,10 @@ valeurs sont visibles dans l'application. `.env.local` est ignoré par Git ;
 `localhost` sur un téléphone désigne le téléphone. Aucune IP personnelle ne doit
 être enregistrée dans Git. Si le port API change, modifier aussi `.env.local`.
 Le tunnel Expo de Metro ne rend pas automatiquement l'API accessible.
+
+L'API écoute en boucle locale par défaut. Pour un essai mobile sur réseau privé,
+relancer explicitement son propre processus avec `--host 0.0.0.0` à la place de
+`--host 127.0.0.1`. Aucun réglage automatique du pare-feu n'est effectué.
 
 Sur téléphone : installer Expo Go compatible, lancer `npm start`, scanner le QR
 code et appuyer sur **Tester l'API**. Sur émulateur : installer Android Studio,
@@ -107,6 +112,86 @@ npx expo-doctor
 Pour ajouter une bibliothèque native Expo, utiliser `npx expo install <paquet>`
 et inclure le fichier de verrouillage dans la pull request. Un contrôle de
 compatibilité réussi ne remplace pas un essai Android/iOS.
+
+## API nearest — Slice C, étape a
+
+Contrat et champs JSON : [docs/api-contract.md](docs/api-contract.md).
+Requête : `GET /api/pharmacies/nearest?lat=33.59&lon=-7.62&filter=open`.
+Le filtre est `open` par défaut ; `24h` est également accepté. Trois résultats
+au maximum, distance sphérique en mètres à vol d'oiseau, aucun temps de trajet.
+L'API ne lit que `v_open_now`. Une liste vide donne HTTP 200 ; les entrées
+invalides donnent 422 ; une base inaccessible ou non configurée donne 503.
+
+Pour une base déjà prête, définir soi-même `DATABASE_URL` dans le terminal API
+avant le lancement. Exemple avec les identifiants publics du développement local :
+
+```powershell
+$env:DATABASE_URL = 'postgresql://pharma:pharma@localhost:5432/pharmacy'
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Cette commande ne crée et ne réinitialise aucune donnée. L'API ouvre ses
+connexions en lecture seule, avec fuseau UTC, délai de connexion de 3 secondes
+et délai SQL de 5 secondes. Aucun `DATABASE_URL` par défaut dans le backend ;
+`/health` continue de répondre même sans cette variable. Un fichier `.env` du
+mobile ne configure pas le serveur Python.
+
+### Compatibilité du CLI
+
+`queries/nearest.sql` est un modèle partagé par l'API et `load/filters.py`.
+Seules des expressions SQL constantes et autorisées sont insérées ; coordonnées
+et limite sont liées comme paramètres psycopg.
+
+L'API retourne la distance calculée par `geom <-> point` et utilise exactement
+ce même opérateur sphérique pour le tri. Le CLI conserve son affichage historique
+`ST_Distance(geom, point)` sur l'ellipsoïde, son tri `<->`, ses options et sa
+limite par défaut de 10. Il peut donc afficher une distance légèrement différente
+de celle de l'API pour la même pharmacie ; son propre comportement ne change pas.
+Ces deux mesures ne sont pas des distances routières. Aucune règle open now
+n'est recopiée dans Python ou dans le modèle de requête.
+
+### Tests nearest et démonstration d'une minute
+
+Docker Desktop doit être démarré. Le nouveau test crée son propre projet
+`pharmacy-nearest-test-<12 caractères hex>`, sans utiliser le Compose racine.
+PostGIS utilise uniquement un tmpfs, un port aléatoire sur 127.0.0.1 et un réseau
+privé au projet. Aucun volume persistant, montage du dépôt ou Kafka.
+Le `DATABASE_URL` hérité est ignoré ; seuls les accès à la base créée par le test
+sont utilisés. Noms, labels et propriété des ressources sont vérifiés avant
+l'initialisation et le nettoyage. Une collision provoque un refus.
+
+```powershell
+.\.venv\Scripts\python.exe -B tests/test_nearest.py
+# Seulement les contrôles sans Docker (ne valide pas PostGIS ni la comparaison CLI) :
+.\.venv\Scripts\python.exe -B tests/test_nearest.py --unit-only
+```
+
+La comparaison CLI utilise le fichier historique du socle `9e85672` et le fichier
+courant, sur la même base isolée : sorties, sept colonnes, filtres, limites,
+coordonnées, aide et plan EXPLAIN hors temps de mesure. Elle ne modifie pas les
+anciens tests et ne contourne pas leur garde-fou `read_only`.
+
+Démo, sans écrire dans sa base personnelle :
+
+```powershell
+.\.venv\Scripts\python.exe -B tests/test_nearest.py --demo --duration 60
+```
+
+Après l'initialisation, la démo fournit une API sur un port local libre et affiche
+les deux URL à ouvrir. Ses quatre pharmacies sont uniquement dans sa base jetable :
+
+| ID | Garde active | Téléphone | Attendu |
+|---|---|---|---|
+| 1 | 24 h | absent | premier résultat Open now et 24h |
+| 2 | 12 h | fictif | deuxième résultat Open now |
+| 3 | 12 h | absent | troisième résultat Open now |
+| 4 | 24 h | fictif | hors des trois premiers Open now, deuxième en 24h |
+
+Depuis `lat=33.59&lon=-7.62`, Open now retourne **[1, 2, 3]**, 24h **[1, 4]**.
+Aucune autre garde ni confirmation n'est ajoutée dans cette démo. Ouvrir les deux
+URL pendant la minute ; vérifier les distances et les champs nullables. À la fin
+ou avec Ctrl+C, seuls l'API temporaire et les ressources de ce test sont retirés.
+On peut relancer la commande : elle crée un nouveau projet, pas des doublons.
 
 ## Données et Step 0 existants
 

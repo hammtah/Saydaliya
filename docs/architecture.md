@@ -8,6 +8,7 @@ gérés par le Compose existant.
 ## Arborescence cible
 
 **E** : existant conservé. **Socle** : présent dans le socle commun.
+**Présent** : implémenté depuis le socle, dans l'étape a de la Slice C.
 **Prévu** : à créer seulement avec une fonctionnalité réelle ; ces fichiers et
 dossiers ne sont pas créés à l'avance. Les responsabilités désignent des slices,
 pas des personnes. « Commun, préparé par C » reste un module partagé.
@@ -22,11 +23,11 @@ Pharmacy-Garden/
 │   ├── saydaliya.md                      E · Commun — brief et fonctionnalités
 │   ├── data-contract.md                  E · Commun — tables, vue et messages
 │   ├── architecture.md                   Socle · Commun — cette référence
-│   └── api-contract.md                   Prévu · Commun — endpoints et JSON convenus
+│   └── api-contract.md                   Présent · Commun — endpoints et JSON convenus
 ├── sql/01_... à 07_...                   E · Commun — SQL historiques, inchangés
 │   └── prochains SQL numérotés           Prévu · Slice concernée — évolutions annoncées
 ├── demo/add_24h.sql, remove_24h.sql       E · Commun — démonstration contrôlée
-├── queries/nearest.sql                   Prévu · Commun, préparé par C — requête API/CLI
+├── queries/nearest.sql                   Présent · Commun, préparé par C — requête API/CLI
 ├── load/
 │   ├── import_osm.py                     E · A — import des pharmacies OSM
 │   ├── simulator.py                      E · A — producteur/simulateur duty-rota
@@ -36,15 +37,15 @@ Pharmacy-Garden/
 ├── backend/
 │   ├── __init__.py                       Socle · Commun — paquet Python
 │   ├── main.py                           Socle · Commun — application unique, /health
-│   ├── config.py                        Prévu · Commun — configuration serveur
-│   ├── db.py                            Prévu · Commun — connexions PostgreSQL
+│   ├── config.py                        Présent · Commun — configuration serveur
+│   ├── db.py                            Présent · Commun — connexions PostgreSQL
 │   ├── kafka.py                         Prévu · Commun, préparé par B — transport Kafka
 │   └── features/
-│       ├── __init__.py                   Prévu · Commun — paquet des fonctionnalités
+│       ├── __init__.py                   Présent · Commun — paquet des fonctionnalités
 │       ├── pharmacies.py                 Prévu · A — liste et filtres
 │       ├── confirmations.py              Prévu · B — API et producteur confirmations
 │       ├── coverage.py                   Prévu · B — calcul de couverture
-│       └── nearest.py                    Prévu · C — recherche des trois plus proches
+│       └── nearest.py                    Présent · C — recherche des trois plus proches
 ├── mobile/
 │   ├── .env.example                      Socle · Commun — configuration publique d'exemple
 │   ├── package.json, package-lock.json   Socle · Commun — dépendances et verrouillage
@@ -85,7 +86,8 @@ Pharmacy-Garden/
     ├── test_pharmacies.py                Prévu · A — filtres HTTP
     ├── test_confirmations.py             Prévu · B — messages et traitement
     ├── test_coverage.py                  Prévu · B — couverture
-    └── test_nearest.py                   Prévu · C — recherche et cas limites
+    ├── test_nearest.py                   Présent · C — recherche, comparaison CLI et démo
+    └── nearest_environment.py            Présent · C — PostGIS jetable et garde-fous dédiés
 ```
 
 Les tests mobiles sont placés près du code testé, hors de `src/app/`.
@@ -118,9 +120,11 @@ couches ou de dossiers vides pour anticiper la suite.
 - La logique **open now reste exclusivement dans `v_open_now`**, définie par le
   contrat. Recherche, filtres et couverture utilisent cette vue. Le filtre 24h
   utilise `has_active_24h_duty`. Night est reporté ; All reste à décider en équipe.
-- Lors de la recherche C, extraire la requête de lecture dans
-  `queries/nearest.sql`, partagée par l'API et le CLI. Conserver `build_query()` et
-  les commandes CLI, adapter leurs tests. Paramétrer les valeurs utilisateur ;
+- La requête de lecture est dans `queries/nearest.sql`, partagée par l'API et le
+  CLI. `build_query()` et les commandes CLI sont conservés ; la comparaison
+  avant/après se fait dans le nouveau test, sans modifier les anciens tests.
+  L'API utilise la distance sphérique du tri ; le CLI conserve son affichage
+  ellipsoïdal historique. Paramétrer les valeurs utilisateur ;
   choisir les clauses optionnelles uniquement parmi les filtres autorisés.
   Ce fichier n'est pas une migration et ne va pas dans `sql/`.
 - Les écrans assemblent les fonctionnalités. `nearest/` et `confirmations/`
@@ -164,5 +168,6 @@ fait séparément, avec conservation des données ; suivre le README.
 ## Changer cette architecture
 
 Discuter le changement avec l'équipe et mettre à jour ce document dans la même
-pull request. Le socle actuel contient uniquement `/health` et un accueil mobile
-qui l'appelle : aucune fonctionnalité A, B ou C n'est encore ajoutée ici.
+pull request. Le backend contient `/health` et l'API nearest (étape a de C).
+Le mobile reste l'accueil du socle qui appelle `/health` : aucun écran de
+recherche, géolocalisation ou autre fonctionnalité mobile n'est ajouté à cette étape.
