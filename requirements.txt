@@ -1,2 +1,7 @@
 confluent-kafka
 psycopg[binary]
+# API commune et serveur HTTP
+fastapi==0.165.0
+uvicorn==0.55.0
+# Client HTTP utilisé par les tests FastAPI
+httpx2==2.16.2
