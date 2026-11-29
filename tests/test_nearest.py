@@ -277,7 +277,7 @@ def demo(environment, duration, host="127.0.0.1", port=None):
     env = {**environment.env, "DATABASE_URL": environment.url, "PYTHONUNBUFFERED": "1"}
     with tempfile.TemporaryFile(mode="w+t") as log:
         kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
-        api = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.main:app", "--host", host, "--port", str(port)],
+        api = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.main:app", "--host", host, "--port", str(port), "--no-access-log"],
                                cwd=ROOT, env=env, stdout=log, stderr=log, **kwargs)
         try:
             # Process startup can be slow on Windows, especially during a Metro export.
@@ -294,13 +294,14 @@ def demo(environment, duration, host="127.0.0.1", port=None):
                     time.sleep(0.2)
             print("Demo fixtures: 1=24h active, 2=12h active, 3=12h active, 4=24h active; no confirmations.", flush=True)
             print("DATABASE_URL injected only into this API process, pointing to its disposable test database.", flush=True)
+            print(f"Demo API base: http://127.0.0.1:{port}; access logs disabled.", flush=True)
             if host == "0.0.0.0":
                 print(f"Private-network mobile URL: http://<IP_LAN_DU_PC>:{port}; firewall unchanged.", flush=True)
             for filter_name in ("open", "24h"):
                 url = f"http://127.0.0.1:{port}{URL}?lat=33.59&lon=-7.62&filter={filter_name}"
                 with urlopen(url, timeout=10) as response:
                     rows = json.load(response)
-                print(f"{url}\nExpected IDs: {([1,2,3] if filter_name == 'open' else [1,4])}; actual IDs: {[r['id'] for r in rows]}", flush=True)
+                print(f"Filter {filter_name}: expected IDs {([1,2,3] if filter_name == 'open' else [1,4])}; actual IDs {[r['id'] for r in rows]}", flush=True)
                 if [r["id"] for r in rows] != ([1, 2, 3] if filter_name == "open" else [1, 4]):
                     raise RuntimeError("Unexpected demo response")
             print(f"Demo available for {duration} seconds; Ctrl+C also cleans up ONLY this test project.", flush=True)

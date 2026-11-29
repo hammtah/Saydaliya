@@ -45,6 +45,10 @@ function deferred() {
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const hasCode = (code) => (error) => error instanceof ApiError && error.code === code;
+function assertState(session, status, results = []) {
+  assert.equal(session.getSnapshot().status, status);
+  assert.deepEqual(session.getSnapshot().results, results);
+}
 
 async function serverWith(handler, run) {
   const server = http.createServer(handler);
@@ -109,6 +113,20 @@ test('API inaccessible : erreur réseau distincte du 503', async () => {
   await assert.rejects(() => getNearest(DEMO_POSITION), hasCode('network'));
 });
 
+test('Une réponse HTTP qui répète les coordonnées ne les expose pas dans l’erreur', async () => {
+  const position = { latitude: 12.345678, longitude: -45.678912 };
+  await serverWith((request, response) => json(response, { detail: request.url }, 422), async () => {
+    await assert.rejects(() => getNearest(position), error => {
+      assert.equal(error.code, 'http');
+      for (const coordinate of Object.values(position)) {
+        assert.ok(!String(error).includes(String(coordinate)));
+        assert.ok(!JSON.stringify(error).includes(String(coordinate)));
+      }
+      return true;
+    });
+  });
+});
+
 test('HTTP réel : délai de huit secondes dépassé', { timeout: 20000 }, async () => {
   await serverWith(() => { /* Deliberately keep the response open. */ }, async () => {
     const start = Date.now();
@@ -146,9 +164,9 @@ test('Session : pas de recherche automatique, une seule requête pour deux appel
   });
   assert.equal(session.getSnapshot().status, 'idle');
   assert.equal(calls, 0);
-  assert.equal(session.search(), true);
-  assert.equal(session.search(), false);
-  assert.deepEqual(session.getSnapshot(), { status: 'loading', results: [] });
+  assert.equal(session.searchDemo(), true);
+  assert.equal(session.searchDemo(), false);
+  assertState(session, 'loading');
   await flush();
   assert.equal(calls, 1);
   request.resolve([1, 2, 3, 4].map(pharmacy));
@@ -162,20 +180,20 @@ test('Session : ancien résultat effacé pendant la recherche, après échec et 
   const requests = [deferred(), deferred(), deferred()];
   let index = 0;
   const session = createSearchSession(() => requests[index++].promise);
-  session.search();
+  session.searchDemo();
   await flush();
   requests[0].resolve([pharmacy(1)]);
   await flush();
   assert.equal(session.getSnapshot().results[0].id, 1);
-  session.search();
-  assert.deepEqual(session.getSnapshot(), { status: 'loading', results: [] });
+  session.searchDemo();
+  assertState(session, 'loading');
   await flush();
   requests[1].reject(new ApiError('unavailable', 503));
   await flush();
   assert.equal(session.getSnapshot().status, 'error');
   assert.deepEqual(session.getSnapshot().results, []);
-  session.search();
-  assert.deepEqual(session.getSnapshot(), { status: 'loading', results: [] });
+  session.searchDemo();
+  assertState(session, 'loading');
   await flush();
   requests[2].resolve([pharmacy(2)]);
   await flush();
@@ -185,9 +203,9 @@ test('Session : ancien résultat effacé pendant la recherche, après échec et 
 
 test('Session : aucun résultat est un état empty, sans erreur', async () => {
   const session = createSearchSession(async () => []);
-  session.search();
+  session.searchDemo();
   await flush();
-  assert.deepEqual(session.getSnapshot(), { status: 'empty', results: [] });
+  assertState(session, 'empty');
   session.dispose();
 });
 
@@ -195,11 +213,11 @@ test('Session démontée : annulation et réponse tardive ignorée', async () =>
   const old = deferred();
   let signal;
   const session = createSearchSession((_position, currentSignal) => { signal = currentSignal; return old.promise; });
-  session.search();
+  session.searchDemo();
   await flush();
   session.dispose();
   assert.ok(signal.aborted);
   old.resolve([pharmacy(1)]);
   await flush();
-  assert.deepEqual(session.getSnapshot(), { status: 'idle', results: [] });
+  assertState(session, 'idle');
 });

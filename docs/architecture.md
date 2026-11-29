@@ -8,7 +8,7 @@ gérés par le Compose existant.
 ## Arborescence cible
 
 **E** : existant conservé. **Socle** : présent dans le socle commun.
-**Présent** : implémenté depuis le socle, dans les étapes a et b1 de la Slice C.
+**Présent** : implémenté depuis le socle, dans les étapes a, b1 et b2 de la Slice C.
 **Prévu** : à créer seulement avec une fonctionnalité réelle ; ces fichiers et
 dossiers ne sont pas créés à l'avance. Les responsabilités désignent des slices,
 pas des personnes. « Commun, préparé par C » reste un module partagé.
@@ -54,7 +54,7 @@ Pharmacy-Garden/
 │   └── src/
 │       ├── app/
 │       │   ├── _layout.tsx               Socle · Commun — navigation et providers
-│       │   ├── index.tsx                 Présent · Commun — accueil, recherche à position fixe
+│       │   ├── index.tsx                 Présent · Commun — accueil, position réelle ou démo explicite
 │       │   ├── result.tsx                Présent · C — première fiche ; intégration B ultérieure
 │       │   └── coverage.tsx              Prévu · B — écran couverture
 │       ├── api/
@@ -63,7 +63,8 @@ Pharmacy-Garden/
 │       ├── components/
 │       │   └── PharmacyMap.tsx           Prévu · Commun, préparé par A avec C — carte
 │       ├── hooks/
-│       │   └── useLocation.ts            Prévu · Commun, préparé par C — position et erreurs
+│       │   ├── useLocation.ts            Présent · Commun, préparé par C — position et erreurs
+│       │   └── useLocation.test.cjs      Présent · Commun, préparé par C — permission/GPS/réglages simulés
 │       ├── features/
 │       │   ├── duty/DutyFilters.tsx      Prévu · A — Open now / 24h
 │       │   ├── confirmations/
@@ -71,9 +72,10 @@ Pharmacy-Garden/
 │       │   │   └── ConfirmationAge.tsx      Prévu · B — fraîcheur du signalement
 │       │   ├── coverage/CoverageMap.tsx  Prévu · B — zones de couverture
 │       │   └── nearest/
-│       │       ├── SearchProvider.tsx    Présent · C — session et position de démo unique
+│       │       ├── SearchProvider.tsx    Présent · C — session, acquisition et démo explicite unique
 │       │       ├── useNearest.ts         Présent · C — accès à la session de recherche
 │       │       ├── PharmacyCard.tsx      Présent · C — présentation du premier résultat
+│       │       ├── LocationSummary.tsx   Présent · C — source et qualité de la position
 │       │       ├── nearest.test.cjs      Présent · C — tests Node du client et de la session
 │       │       └── externalActions.ts   Prévu · C — appel, navigation et partage
 │       ├── i18n.ts                       Prévu · Commun, préparé par C — langue et RTL
@@ -135,9 +137,20 @@ couches ou de dossiers vides pour anticiper la suite.
   n'importent pas les écrans ni les fonctionnalités.
 
 Pour la V1, `result.tsx` lit la session de recherche mémorisée par
-`SearchProvider` : au plus trois résultats et la position. b1 affiche seulement
-le premier résultat avec une position fixe de démo définie une seule fois dans
-le provider. L'index et le passage à la pharmacie suivante sont prévus pour la
+`SearchProvider` : au plus trois résultats, la source et la qualité de localisation.
+b2 affiche seulement le premier résultat ; la position actuelle est obtenue au
+clic avec le hook commun `useLocation`, sans position ancienne de secours. La
+position de démo, définie une seule fois dans le provider, exige un choix explicite.
+Le hook ne dépend ni des écrans ni de `nearest/`. Il demande uniquement une
+permission pendant l'utilisation et limite l'acquisition à quinze secondes après
+la réponse à cette permission. Une réponse tardive est ignorée ; Réessayer relit
+permission et services, y compris après un retour des réglages. L'échec de leur
+ouverture est affiché. La précision inconnue ou approximative est signalée.
+Les coordonnées réelles ne sont ni persistées, ni conservées dans la session,
+ni journalisées par l'application. Le GET les transporte dans l'URL : HTTP local
+n'est pas chiffré ; lancer l'API avec `--no-access-log` et contrôler les éventuels
+logs externes avant un test réel. Voir le protocole du README.
+L'index et le passage à la pharmacie suivante sont prévus pour la
 suite, sans être implémentés maintenant. Sans session, revenir à l'accueil ;
 liste vide, proposer une nouvelle recherche sans la présenter comme une erreur.
 Toute nouvelle recherche efface l'ancien résultat ; un échec le laisse effacé.
@@ -175,10 +188,16 @@ fait séparément, avec conservation des données ; suivre le README.
 
 Discuter le changement avec l'équipe et mettre à jour ce document dans la même
 pull request. Le backend contient `/health` et l'API nearest (étape a de C).
-Le mobile b1 appelle nearest et affiche une première fiche à position fixe,
-avec des états de chargement, résultat vide et erreurs distinctes. Aucun accès
-GPS, carte, appel, navigation externe, partage, confirmation, filtre mobile,
-traduction ou thème sombre n'est ajouté. Les fichiers partagés modifiés pour b1
-sont le client HTTP, les types, l'accueil, le layout et la documentation.
+Le mobile b2 appelle nearest et affiche une première fiche à position actuelle
+ou de démo explicite, avec des états de localisation, chargement, résultat vide
+et erreurs distinctes. Carte, appel, navigation externe, partage, confirmation,
+filtre mobile, traduction et thème sombre restent prévus pour la suite.
+Les fichiers communs concernés par b2 sont le hook `useLocation` et son test,
+l'accueil, la configuration Expo, les dépendances/verrouillage et la documentation.
+La seule nouvelle dépendance directe est `expo-location`, installée avec Expo ;
+l'override transitive `react-dom` aligne son peer avec la version React du SDK.
 Le mode démo de `tests/test_nearest.py` accepte un hôte/port explicite pour
-l'essai téléphone sur base jetable ; les tests et leurs garde-fous sont conservés.
+l'essai téléphone sur base jetable et désactive les logs d'accès ; les cas de test
+et leurs garde-fous sont conservés. La configuration native du projet ne demande
+aucune localisation en arrière-plan Android/iOS ; Expo Go garde sa configuration
+native propre, à vérifier sur appareil.
