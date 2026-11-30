@@ -8,6 +8,7 @@ gérés par le Compose existant.
 ## Arborescence cible
 
 **E** : existant conservé. **Socle** : présent dans le socle commun.
+**Présent** : implémenté depuis le socle, dans les étapes a, b1 et b2 de la Slice C.
 **Prévu** : à créer seulement avec une fonctionnalité réelle ; ces fichiers et
 dossiers ne sont pas créés à l'avance. Les responsabilités désignent des slices,
 pas des personnes. « Commun, préparé par C » reste un module partagé.
@@ -22,11 +23,11 @@ Pharmacy-Garden/
 │   ├── saydaliya.md                      E · Commun — brief et fonctionnalités
 │   ├── data-contract.md                  E · Commun — tables, vue et messages
 │   ├── architecture.md                   Socle · Commun — cette référence
-│   └── api-contract.md                   Prévu · Commun — endpoints et JSON convenus
+│   └── api-contract.md                   Présent · Commun — endpoints et JSON convenus
 ├── sql/01_... à 07_...                   E · Commun — SQL historiques, inchangés
 │   └── prochains SQL numérotés           Prévu · Slice concernée — évolutions annoncées
 ├── demo/add_24h.sql, remove_24h.sql       E · Commun — démonstration contrôlée
-├── queries/nearest.sql                   Prévu · Commun, préparé par C — requête API/CLI
+├── queries/nearest.sql                   Présent · Commun, préparé par C — requête API/CLI
 ├── load/
 │   ├── import_osm.py                     E · A — import des pharmacies OSM
 │   ├── simulator.py                      E · A — producteur/simulateur duty-rota
@@ -36,15 +37,15 @@ Pharmacy-Garden/
 ├── backend/
 │   ├── __init__.py                       Socle · Commun — paquet Python
 │   ├── main.py                           Socle · Commun — application unique, /health
-│   ├── config.py                        Prévu · Commun — configuration serveur
-│   ├── db.py                            Prévu · Commun — connexions PostgreSQL
+│   ├── config.py                        Présent · Commun — configuration serveur
+│   ├── db.py                            Présent · Commun — connexions PostgreSQL
 │   ├── kafka.py                         Prévu · Commun, préparé par B — transport Kafka
 │   └── features/
-│       ├── __init__.py                   Prévu · Commun — paquet des fonctionnalités
+│       ├── __init__.py                   Présent · Commun — paquet des fonctionnalités
 │       ├── pharmacies.py                 Prévu · A — liste et filtres
 │       ├── confirmations.py              Prévu · B — API et producteur confirmations
 │       ├── coverage.py                   Prévu · B — calcul de couverture
-│       └── nearest.py                    Prévu · C — recherche des trois plus proches
+│       └── nearest.py                    Présent · C — recherche des trois plus proches
 ├── mobile/
 │   ├── .env.example                      Socle · Commun — configuration publique d'exemple
 │   ├── package.json, package-lock.json   Socle · Commun — dépendances et verrouillage
@@ -53,16 +54,17 @@ Pharmacy-Garden/
 │   └── src/
 │       ├── app/
 │       │   ├── _layout.tsx               Socle · Commun — navigation et providers
-│       │   ├── index.tsx                 Socle · Commun — accueil ; assemblera A et C
-│       │   ├── result.tsx                Prévu · C — résultat et intégration des composants B
+│       │   ├── index.tsx                 Présent · Commun — accueil, position réelle ou démo explicite
+│       │   ├── result.tsx                Présent · C — première fiche ; intégration B ultérieure
 │       │   └── coverage.tsx              Prévu · B — écran couverture
 │       ├── api/
 │       │   ├── client.ts                 Socle · Commun — HTTP, EXPO_PUBLIC_API_URL
-│       │   └── types.ts                  Prévu · Commun — types des réponses API
+│       │   └── types.ts                  Présent · Commun, préparé par C — types des réponses API
 │       ├── components/
 │       │   └── PharmacyMap.tsx           Prévu · Commun, préparé par A avec C — carte
 │       ├── hooks/
-│       │   └── useLocation.ts            Prévu · Commun, préparé par C — position et erreurs
+│       │   ├── useLocation.ts            Présent · Commun, préparé par C — position et erreurs
+│       │   └── useLocation.test.cjs      Présent · Commun, préparé par C — permission/GPS/réglages simulés
 │       ├── features/
 │       │   ├── duty/DutyFilters.tsx      Prévu · A — Open now / 24h
 │       │   ├── confirmations/
@@ -70,9 +72,11 @@ Pharmacy-Garden/
 │       │   │   └── ConfirmationAge.tsx      Prévu · B — fraîcheur du signalement
 │       │   ├── coverage/CoverageMap.tsx  Prévu · B — zones de couverture
 │       │   └── nearest/
-│       │       ├── SearchProvider.tsx    Prévu · C — résultats, position et index en mémoire
-│       │       ├── useNearest.ts         Prévu · C — accès à la session de recherche
-│       │       ├── PharmacyCard.tsx      Prévu · C — présentation du résultat
+│       │       ├── SearchProvider.tsx    Présent · C — session, acquisition et démo explicite unique
+│       │       ├── useNearest.ts         Présent · C — accès à la session de recherche
+│       │       ├── PharmacyCard.tsx      Présent · C — présentation du premier résultat
+│       │       ├── LocationSummary.tsx   Présent · C — source et qualité de la position
+│       │       ├── nearest.test.cjs      Présent · C — tests Node du client et de la session
 │       │       └── externalActions.ts   Prévu · C — appel, navigation et partage
 │       ├── i18n.ts                       Prévu · Commun, préparé par C — langue et RTL
 │       ├── locales/fr.json, ar.json      Prévu · Commun, préparé par C — traductions
@@ -85,7 +89,8 @@ Pharmacy-Garden/
     ├── test_pharmacies.py                Prévu · A — filtres HTTP
     ├── test_confirmations.py             Prévu · B — messages et traitement
     ├── test_coverage.py                  Prévu · B — couverture
-    └── test_nearest.py                   Prévu · C — recherche et cas limites
+    ├── test_nearest.py                   Présent · C — recherche, comparaison CLI et démo
+    └── nearest_environment.py            Présent · C — PostGIS jetable et garde-fous dédiés
 ```
 
 Les tests mobiles sont placés près du code testé, hors de `src/app/`.
@@ -118,9 +123,11 @@ couches ou de dossiers vides pour anticiper la suite.
 - La logique **open now reste exclusivement dans `v_open_now`**, définie par le
   contrat. Recherche, filtres et couverture utilisent cette vue. Le filtre 24h
   utilise `has_active_24h_duty`. Night est reporté ; All reste à décider en équipe.
-- Lors de la recherche C, extraire la requête de lecture dans
-  `queries/nearest.sql`, partagée par l'API et le CLI. Conserver `build_query()` et
-  les commandes CLI, adapter leurs tests. Paramétrer les valeurs utilisateur ;
+- La requête de lecture est dans `queries/nearest.sql`, partagée par l'API et le
+  CLI. `build_query()` et les commandes CLI sont conservés ; la comparaison
+  avant/après se fait dans le nouveau test, sans modifier les anciens tests.
+  L'API utilise la distance sphérique du tri ; le CLI conserve son affichage
+  ellipsoïdal historique. Paramétrer les valeurs utilisateur ;
   choisir les clauses optionnelles uniquement parmi les filtres autorisés.
   Ce fichier n'est pas une migration et ne va pas dans `sql/`.
 - Les écrans assemblent les fonctionnalités. `nearest/` et `confirmations/`
@@ -130,9 +137,25 @@ couches ou de dossiers vides pour anticiper la suite.
   n'importent pas les écrans ni les fonctionnalités.
 
 Pour la V1, `result.tsx` lit la session de recherche mémorisée par
-`SearchProvider` : au plus trois résultats, la position et l'index courant.
-Passer à la pharmacie suivante avance cet index. Sans session, revenir à
-l'accueil ; liste épuisée, proposer une nouvelle recherche. Ne pas transporter
+`SearchProvider` : au plus trois résultats, la source et la qualité de localisation.
+b2 affiche seulement le premier résultat ; la position actuelle est obtenue au
+clic avec le hook commun `useLocation`, sans position ancienne de secours. La
+position de démo, définie une seule fois dans le provider, exige un choix explicite.
+Le hook ne dépend ni des écrans ni de `nearest/`. Il demande uniquement une
+permission pendant l'utilisation et limite l'acquisition à quinze secondes après
+la réponse à cette permission. Une réponse tardive est ignorée ; Réessayer relit
+permission et services, y compris après un retour des réglages. L'échec de leur
+ouverture est affiché. La précision inconnue ou approximative est signalée.
+Les coordonnées réelles ne sont ni persistées, ni conservées dans la session,
+ni journalisées par l'application. Le GET les transporte dans l'URL : HTTP local
+n'est pas chiffré ; lancer l'API avec `--no-access-log` et contrôler les éventuels
+logs externes avant un test réel. Voir le protocole du README.
+L'index et le passage à la pharmacie suivante sont prévus pour la
+suite, sans être implémentés maintenant. Sans session, revenir à l'accueil ;
+liste vide, proposer une nouvelle recherche sans la présenter comme une erreur.
+Toute nouvelle recherche efface l'ancien résultat ; un échec le laisse effacé.
+La session bloque les requêtes simultanées ; l'accueil bloque aussi les doubles
+ouvertures de route et utilise `navigate`. Ne pas transporter
 les objets complets dans l'URL. Un signalement accepté par l'API peut encore être
 en attente de traitement Kafka : B et l'écran doivent distinguer ces états.
 
@@ -164,5 +187,17 @@ fait séparément, avec conservation des données ; suivre le README.
 ## Changer cette architecture
 
 Discuter le changement avec l'équipe et mettre à jour ce document dans la même
-pull request. Le socle actuel contient uniquement `/health` et un accueil mobile
-qui l'appelle : aucune fonctionnalité A, B ou C n'est encore ajoutée ici.
+pull request. Le backend contient `/health` et l'API nearest (étape a de C).
+Le mobile b2 appelle nearest et affiche une première fiche à position actuelle
+ou de démo explicite, avec des états de localisation, chargement, résultat vide
+et erreurs distinctes. Carte, appel, navigation externe, partage, confirmation,
+filtre mobile, traduction et thème sombre restent prévus pour la suite.
+Les fichiers communs concernés par b2 sont le hook `useLocation` et son test,
+l'accueil, la configuration Expo, les dépendances/verrouillage et la documentation.
+La seule nouvelle dépendance directe est `expo-location`, installée avec Expo ;
+l'override transitive `react-dom` aligne son peer avec la version React du SDK.
+Le mode démo de `tests/test_nearest.py` accepte un hôte/port explicite pour
+l'essai téléphone sur base jetable et désactive les logs d'accès ; les cas de test
+et leurs garde-fous sont conservés. La configuration native du projet ne demande
+aucune localisation en arrière-plan Android/iOS ; Expo Go garde sa configuration
+native propre, à vérifier sur appareil.

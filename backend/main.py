@@ -1,6 +1,8 @@
-"""Point d'entrée FastAPI ; aucune connexion à PostgreSQL ou Kafka."""
+"""API commune ; /health reste indépendant de PostgreSQL et de Kafka."""
 
 from fastapi import FastAPI
+
+from backend.features.nearest import router as nearest_router
 
 app = FastAPI(
     title="Night Pharmacy Finder",
@@ -8,6 +10,7 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+app.include_router(nearest_router)
 
 
 @app.get("/health")
