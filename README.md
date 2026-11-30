@@ -1,70 +1,213 @@
-# load/ (Slice A: who is on duty tonight?)
+# Night Pharmacy Finder
 
-Scripts that fill the database with pharmacies and duty rotas. Run every command from the **repo root**.
+Une API FastAPI et une application mobile React Native, Expo et TypeScript pour
+les trois slices. Le socle actuel contient uniquement `GET /health` et un accueil
+mobile permettant de vérifier que l'API répond. Ce contrôle ne vérifie ni
+PostgreSQL ni Kafka et ne nécessite pas Docker.
 
-## One-time setup
+**Avant de contribuer, lire [l'architecture commune](docs/architecture.md)**,
+le [brief](docs/saydaliya.md) et le [contrat de données](docs/data-contract.md).
+Les fichiers prévus dans l'architecture ne doivent pas être créés à l'avance.
 
-| Command | What it does |
+## Prérequis
+
+- Python 3.12 ou plus récent ; socle vérifié avec Python 3.14.
+- Node.js 22 à partir de 22.13, ou Node.js 24 à partir de 24.3, et npm.
+  Node 20 ne convient pas au SDK Expo 58 retenu.
+- Pour le mobile : téléphone avec Expo Go compatible SDK 58, ou émulateur Android.
+- Docker Desktop/Compose seulement pour les scripts de données et les tests Step 0.
+
+Versions mobiles : Expo SDK 58, React 19.3 et React Native 0.88.
+Installation et contrôles effectués avec Node 22.23.5 et Python 3.14.
+`mobile/package-lock.json` verrouille les versions installées : utiliser `npm ci`
+après un clone. Les dépendances FastAPI, Uvicorn et HTTPX2 sont fixées dans
+`requirements.txt` ; les deux dépendances historiques gardent leurs règles actuelles.
+
+## Lancer le socle après un clone
+
+Commandes PowerShell depuis la racine du dépôt. Choisir un port libre si 8000
+ou le port Metro 8081 sont déjà occupés ; ne pas arrêter un service existant.
+
+Terminal 1, environnement local et API :
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+
+`GET http://localhost:8000/health` doit répondre `{"status":"ok"}` avec HTTP 200.
+Il n'y a pas d'autre endpoint, y compris `/docs`, dans ce socle.
+Arrêter ce processus avec Ctrl+C.
+
+Terminal 2, mobile :
+
+```powershell
+cd mobile
+npm ci
+Copy-Item .env.example .env.local
+# Adapter EXPO_PUBLIC_API_URL dans .env.local avant de continuer.
+npm start
+```
+
+Copier le fichier seulement lors de la première installation ; ne pas écraser
+une configuration locale existante. Aucun secret dans `EXPO_PUBLIC_*` : ces
+valeurs sont visibles dans l'application. `.env.local` est ignoré par Git ;
+`.env.example` est partagé.
+
+### Adresse API et Android
+
+| Appareil | Valeur de `EXPO_PUBLIC_API_URL` |
 |---|---|
-| `pip install -r requirements.txt` | Installs the Python libraries (`confluent-kafka` for Kafka, `psycopg` for PostgreSQL). |
-| `docker compose up -d` | Starts PostgreSQL/PostGIS and Kafka in the background. |
-| `docker compose --profile tools run --build --rm seed` | Runs every file in `sql/` in order: tables, 20 fake pharmacies, fake duty data, the `v_open_now` view. **It wipes and recreates the tables**, so anything imported before is lost (run the OSM import again afterwards). |
-| `python load/import_osm.py` | Downloads the real pharmacies of Casablanca from OpenStreetMap and saves them in the database. Safe to run twice: existing pharmacies are updated, not duplicated. |
-| `docker exec pharmacy-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic duty-rota --partitions 3` | Creates the `duty-rota` Kafka topic (the mailbox for duty messages). |
+| Téléphone Android | `http://<IP_LAN_DU_PC>:8000` sur le même réseau privé |
+| Émulateur Android Studio standard | `http://10.0.2.2:8000` |
+| Client exécuté sur le PC | `http://localhost:8000` |
 
-Options for the import: `--dry-run` (report only, change nothing), `--save-raw osm.json` (keep the download), `--file osm.json` (reuse a saved download, no network).
+`localhost` sur un téléphone désigne le téléphone. Aucune IP personnelle ne doit
+être enregistrée dans Git. Si le port API change, modifier aussi `.env.local`.
+Le tunnel Expo de Metro ne rend pas automatiquement l'API accessible.
 
-## Running the app
+Sur téléphone : installer Expo Go compatible, lancer `npm start`, scanner le QR
+code et appuyer sur **Tester l'API**. Sur émulateur : installer Android Studio,
+configurer le SDK et démarrer un appareil virtuel, puis lancer `npm run android`.
+Attendu : l'accueil affiche que l'API répond. API arrêtée ou adresse incorrecte :
+un message d'erreur apparaît, avec un délai maximal de huit secondes pour la requête.
+Après changement d'environnement, recharger complètement l'application.
 
-Use two terminals.
+Une connexion LAN peut nécessiter que le pare-feu autorise Python et Metro sur
+le réseau privé ; vérifier cela manuellement avec l'équipe, sans désactiver le
+pare-feu. HTTP est réservé au développement. Une future version installable doit
+être configurée et testée pour sa politique HTTP/HTTPS ; ce socle ne génère aucun
+projet natif ni build installable. Si Expo Go ne prend pas en charge le SDK,
+utiliser un client compatible ou convenir d'un development build avec l'équipe.
 
-| Terminal | Command | What it does |
-|---|---|---|
-| 1 | `python load/consumer.py` | Listens to `duty-rota`, checks each message, and saves the duty window in the database. Bad messages are logged and skipped. Stop with Ctrl+C. |
-| 2 | `python load/simulator.py burst --count 8` | Sends 8 fake duty messages (random pharmacies, on duty now) and exits. |
-| 2 | `python load/simulator.py live` | Keeps switching random pharmacies on and off every 3 seconds, until Ctrl+C. |
-| 2 | `python load/simulator.py live --interval 1 --bad-rate 0.2` | Same, but faster and with 20% garbage messages, to see the consumer survive them. |
+Pour iOS, un téléphone peut utiliser un Expo Go compatible. Le simulateur exige
+macOS et Xcode ; un build installable demande une configuration de signature Apple
+et un environnement de build adapté. Aucun lancement Android/iOS n'est garanti
+par le seul démarrage de Metro : il faut vérifier sur un appareil.
 
-## Checking the result
+## Contrôles du socle
 
-| Command | What it does |
-|---|---|
-| `python load/filters.py open` | The 10 nearest pharmacies that are open now (everything in `v_open_now`). |
-| `python load/filters.py 24h` | Same, but only the 24h pharmacies. |
-| `python load/filters.py open --lat 33.59 --lon -7.63 --limit 5` | Nearest from a given position (default: centre of Casablanca). |
-| `python load/filters.py open --explain` | Shows how PostgreSQL runs the query (`EXPLAIN ANALYZE`). |
-| `docker exec pharmacy-db psql -U pharma -d pharmacy -c "SELECT id, name FROM v_open_now ORDER BY id"` | Lists the pharmacies open now, straight from the database. |
+Depuis la racine :
 
-## One-minute demo
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_api.py -v
+.\.venv\Scripts\python.exe -m pip check
+```
 
-1. `python load/consumer.py` (terminal 1)
-2. `python load/simulator.py burst --count 5` (terminal 2)
-3. `python load/filters.py open --limit 5`: the 5 pharmacies are now in the list.
+Depuis `mobile/` :
 
-## Useful to know
+```powershell
+npm run typecheck
+npm run check:expo
+npx expo-doctor
+```
 
-- **Settings** are environment variables, all with defaults for the Docker setup: `DATABASE_URL` (default `postgresql://pharma:pharma@localhost:5432/pharmacy`), `KAFKA_BOOTSTRAP` (default `localhost:9092`), `GROUP_ID` (consumer group, default `duty-rota-consumer`).
-- **Clear simulated duty data:** `docker exec pharmacy-db psql -U pharma -d pharmacy -c "DELETE FROM duty_rota WHERE source = 'simulator'"`
-- **Reset everything:** `docker compose down -v`, then start again from `docker compose up -d`.
-- The message formats are in `docs/data-contract.md`. Do not change them without telling the team.
+`npm run check:expo` vérifie les versions attendues par le SDK, sans les corriger.
+Pour ajouter une bibliothèque native Expo, utiliser `npx expo install <paquet>`
+et inclure le fichier de verrouillage dans la pull request. Un contrôle de
+compatibilité réussi ne remplace pas un essai Android/iOS.
 
-# Run on the new setup
+## Données et Step 0 existants
 
-```bash
-python -m pip install -r requirements.txt
+Ces commandes sont indépendantes du socle API/mobile. L'import, le simulateur,
+le consommateur duty-rota et les filtres CLI restent à leur emplacement actuel.
+
+### Nouvelle installation de données
+
+À utiliser seulement pour un nouveau projet de développement, sans données à
+conserver. Le nom du projet Compose et ses volumes déterminent les données utilisées.
+
+```powershell
 docker compose up -d --wait --wait-timeout 180 db kafka
-docker compose exec -T db sh -ec 'until pg_isready -h 127.0.0.1 -U pharma -d pharmacy; do sleep 1; done'
 docker compose run --rm kafka-init
+# DESTRUCTIF : efface les tables et leurs données, puis réinitialise la base.
 docker compose --profile tools run --rm seed
 ```
 
-verify setup
+Kafka-init crée `duty-rota` et `confirmations` si absents, avec trois partitions
+et une réplication de un. Le seed exécute seulement les fichiers `sql/*.sql`
+dans l'ordre alphabétique, de 01 à 07 actuellement, avec arrêt sur erreur SQL.
+Il n'exécute ni `demo/`, ni les futures requêtes de `queries/`.
 
-```bash
-docker compose ps -a
-docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --describe --topic duty-rota
-docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --describe --topic confirmations
-docker compose exec -T db psql -U pharma -d pharmacy -c "SELECT id, name, has_active_24h_duty FROM v_open_now ORDER BY id"
-python load/filters.py open --limit 20
-python load/filters.py 24h --limit 20
+### Installation existante : migration 06 sans seed
+
+Avant toute opération, identifier le projet Compose existant, les conteneurs et
+les volumes PostgreSQL/Kafka, puis sauvegarder les données. Conserver le même nom
+de projet et les volumes associés. Si l'installation n'est pas celle reconnue
+par le Compose courant, ne pas démarrer un nouveau projet en supposant retrouver
+ses données ; convenir de la migration avec l'équipe.
+
+Pour une base initialisée par 01 à 05, appliquer seulement 06, après validation :
+
+```powershell
+Get-Content -Raw sql/06_open_now_without_is_24h.sql | docker compose exec -T db psql -U pharma -d pharmacy -v ON_ERROR_STOP=1
 ```
+
+Ne pas relancer cette migration si elle est déjà appliquée. Elle remplace la vue
+et supprime `is_24h`, sans réinitialiser les lignes. 07 contient des exemples pour
+une base neuve/réinitialisée et n'est pas une migration obligatoire de données.
+Ne pas lancer le seed ni `docker compose down -v` sur une installation à conserver.
+La migration n'a pas besoin de recréer Kafka. Garder ses volumes et son projet.
+
+### Scripts et vérifications
+
+Depuis la racine, avec le Python de l'environnement local :
+
+```powershell
+.\.venv\Scripts\python.exe load/import_osm.py --dry-run
+.\.venv\Scripts\python.exe load/consumer.py
+# Autre terminal, seulement sur une base de développement :
+.\.venv\Scripts\python.exe load/simulator.py burst --count 5
+.\.venv\Scripts\python.exe load/filters.py open --limit 100
+.\.venv\Scripts\python.exe load/filters.py 24h --limit 100
+```
+
+`DATABASE_URL` vaut par défaut
+`postgresql://pharma:pharma@localhost:5432/pharmacy` et `KAFKA_BOOTSTRAP`
+`localhost:9092`. Adapter ces variables si les ports Compose `POSTGRES_PORT` ou
+`KAFKA_PORT` changent. `GROUP_ID` distingue les groupes de consommateurs.
+L'import réel peut utiliser `--file <json-local>` ; sans `--dry-run`, il écrit en base.
+
+### Démonstration 24h : ajout et retrait explicites
+
+Ces commandes modifient la base visée ; vérifier le projet avant de les lancer :
+
+```powershell
+Get-Content -Raw demo/add_24h.sql | docker compose exec -T db psql -U pharma -d pharmacy -v ON_ERROR_STOP=1
+.\.venv\Scripts\python.exe load/filters.py open --limit 100
+.\.venv\Scripts\python.exe load/filters.py 24h --limit 100
+Get-Content -Raw demo/remove_24h.sql | docker compose exec -T db psql -U pharma -d pharmacy -v ON_ERROR_STOP=1
+```
+
+Les trois pharmacies `DEMO24H` portent les identifiants -24001, -24002 et -24003.
+L'active de 24 h apparaît dans les deux filtres ; celle de 12 h seulement dans
+Open now ; l'expirée dans aucun. Le second ajout est refusé sans changement.
+Le second retrait est sans effet ; un retrait après confirmation est refusé.
+
+### Tests Docker isolés existants
+
+```powershell
+.\.venv\Scripts\python.exe -B tests/test_step0.py
+.\.venv\Scripts\python.exe -B tests/test_demo_24h.py
+```
+
+Ces scripts exigent un nouveau projet `pharmacy-step0-test-<12 caractères hex>`
+et refusent les ressources partagées. **Problème connu :** le montage SQL `:z`
+conservé du main n'est pas en lecture seule, alors que leur garde-fou exige
+`read_only`. Les deux scripts réutilisent ce contrôle et échouent actuellement
+avant la création des services. Ne pas désactiver ou contourner ce contrôle ; un arrêt
+à cet endroit ne valide ni le seed, ni les filtres, ni le flux Kafka.
+
+## Configuration minimale Expo
+
+Le projet suit l'installation manuelle officielle d'Expo Router, sans exemples
+ni écrans supplémentaires. `package.json` déclare `expo-router/entry` ;
+`app.config.ts` déclare le plugin Router et le schéma de l'application ;
+`tsconfig.json` active le mode strict. Expo génère au besoin `expo-env.d.ts` et
+`.expo/`, ignorés par Git. Aucun `App.tsx`, `index.js`, fichier Babel/Metro
+personnalisé ou ressource graphique n'est nécessaire à ce socle.
+
+Références officielles : [installation Expo Router](https://docs.expo.dev/router/installation/),
+[variables Expo](https://docs.expo.dev/guides/environment-variables/),
+[premiers pas FastAPI](https://fastapi.tiangolo.com/tutorial/first-steps/).
