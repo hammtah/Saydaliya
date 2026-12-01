@@ -8,7 +8,7 @@ gérés par le Compose existant.
 ## Arborescence cible
 
 **E** : existant conservé. **Socle** : présent dans le socle commun.
-**Présent** : implémenté depuis le socle, dans les étapes a, b1 et b2 de la Slice C.
+**Présent** : implémenté depuis le socle, dans les étapes a, b1, b2 et c1 de la Slice C.
 **Prévu** : à créer seulement avec une fonctionnalité réelle ; ces fichiers et
 dossiers ne sont pas créés à l'avance. Les responsabilités désignent des slices,
 pas des personnes. « Commun, préparé par C » reste un module partagé.
@@ -77,7 +77,8 @@ Pharmacy-Garden/
 │       │       ├── PharmacyCard.tsx      Présent · C — présentation du premier résultat
 │       │       ├── LocationSummary.tsx   Présent · C — source et qualité de la position
 │       │       ├── nearest.test.cjs      Présent · C — tests Node du client et de la session
-│       │       └── externalActions.ts   Prévu · C — appel, navigation et partage
+│       │       ├── externalActions.ts   Présent · C — composeur et itinéraire externe ; partage prévu
+│       │       └── externalActions.test.cjs Présent · C — URL et ouvertures simulées, aucun appel réel
 │       ├── i18n.ts                       Prévu · Commun, préparé par C — langue et RTL
 │       ├── locales/fr.json, ar.json      Prévu · Commun, préparé par C — traductions
 │       └── theme.ts                      Prévu · Commun, préparé par C — clair/sombre
@@ -161,6 +162,14 @@ en attente de traitement Kafka : B et l'écran doivent distinguer ces états.
 
 La distance PostGIS est géographique, pas une distance routière. Ne pas inventer
 de temps de trajet : un éventuel calcul routier se décide séparément.
+L'étape c1 délègue l'itinéraire à l'URL HTTPS universelle Google Maps, sans clé
+ni origine transmise. `externalActions.ts` construit les liens (destination
+latitude,longitude encodée), ouvre le composeur avec `tel:` et gère les échecs.
+`PharmacyCard.tsx` présente les boutons et le numéro/lien sélectionnable en cas
+d'erreur. L'état est propre à chaque résultat ; après retour de l'application
+externe, il libère l'ouverture en attente. Une nouvelle action ignore les réponses
+tardives des ouvertures précédentes. Aucune
+permission d'appel direct ou nouvelle dépendance n'est requise.
 
 ## Fichiers partagés et pull requests
 
@@ -188,9 +197,9 @@ fait séparément, avec conservation des données ; suivre le README.
 
 Discuter le changement avec l'équipe et mettre à jour ce document dans la même
 pull request. Le backend contient `/health` et l'API nearest (étape a de C).
-Le mobile b2 appelle nearest et affiche une première fiche à position actuelle
+Le mobile appelle nearest et affiche une première fiche à position actuelle
 ou de démo explicite, avec des états de localisation, chargement, résultat vide
-et erreurs distinctes. Carte, appel, navigation externe, partage, confirmation,
+et erreurs distinctes. c1 ajoute Appeler et Naviguer ; carte, partage, confirmation,
 filtre mobile, traduction et thème sombre restent prévus pour la suite.
 Les fichiers communs concernés par b2 sont le hook `useLocation` et son test,
 l'accueil, la configuration Expo, les dépendances/verrouillage et la documentation.
@@ -201,3 +210,8 @@ l'essai téléphone sur base jetable et désactive les logs d'accès ; les cas d
 et leurs garde-fous sont conservés. La configuration native du projet ne demande
 aucune localisation en arrière-plan Android/iOS ; Expo Go garde sa configuration
 native propre, à vérifier sur appareil.
+Les documents communs README et architecture sont actualisés pour c1.
+L'option `--demo-phone` de `tests/test_nearest.py` est réservée au mode démo :
+elle place un numéro explicitement fictif sur le premier résultat de la base
+jetable, avec vérification de propriété avant écriture. Sans cette option,
+comportement et cas de test existants sont conservés.
