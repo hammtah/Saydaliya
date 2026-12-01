@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,12 +7,17 @@ import { PharmacyCard } from '../features/nearest/PharmacyCard';
 import { useNearest } from '../features/nearest/useNearest';
 import { LocationSummary } from '../features/nearest/LocationSummary';
 import { LocationError } from '../hooks/useLocation';
+import { PharmacyMap } from '../components/PharmacyMap';
+import { RouteDetails } from '../features/nearest/RouteDetails';
+import { positionsFromGeoJson } from '../components/mapGeometry';
 
 export default function ResultScreen() {
   const router = useRouter();
-  const { state, search, searchDemo, retry, openSettings } = useNearest();
+  const { state, search, searchDemo, retry, retryRoute, openSettings } = useNearest();
   const loading = state.status === 'loading' || state.status === 'locating' || state.settingsOpening;
   const first = state.status === 'success' ? state.results[0] : undefined;
+  const routeCoordinates = useMemo(() => state.route.data
+    ? positionsFromGeoJson(state.route.data.geometry.coordinates) : undefined, [state.route.data]);
 
   return (
     <SafeAreaView style={styles.screen} edges={['bottom', 'left', 'right']}>
@@ -43,7 +49,12 @@ export default function ResultScreen() {
             <Text style={styles.body}>{state.error.message}</Text>
           </View>
         ) : first ? (
-          <PharmacyCard pharmacy={first} />
+          <>
+            <PharmacyCard pharmacy={first} route={state.route.data} />
+            <RouteDetails route={state.route} onRetry={retryRoute} />
+            <PharmacyMap origin={state.origin} pharmacy={first} pharmacyName={first.name} source={state.source}
+              routeCoordinates={routeCoordinates} />
+          </>
         ) : (
           <View style={styles.panel} accessibilityLiveRegion="polite">
             <Text accessibilityRole="header" style={styles.title}>Aucune pharmacie ouverte trouvée</Text>

@@ -1,4 +1,4 @@
-# Contrat HTTP — recherche nearest
+# Contrat HTTP — recherche nearest et trajet voiture
 
 Une API commune. Le mobile ne se connecte ni à PostgreSQL ni à Kafka.
 L'API écoute sur `127.0.0.1` par défaut avec Uvicorn ; `0.0.0.0` est un choix
@@ -65,3 +65,102 @@ Le délai total peut aussi dépendre de la résolution DNS et du réseau.
 
 Valider une évolution de ce contrat en équipe, et mettre à jour ce document
 dans la même pull request que les endpoints/types concernés.
+
+## POST /api/routes/driving — c3
+
+Endpoint indépendant : aucun accès PostgreSQL/Kafka, aucun appel OSRM depuis
+`nearest` ou `/health`. Le résultat nearest reste disponible avant le trajet.
+Le GET nearest historique conserve latitude/longitude dans ses paramètres,
+selon la décision de compatibilité de l'équipe ; il n'est pas modifié par c3.
+Le nouvel endpoint trajet ne reçoit **aucune coordonnée dans son URL**.
+
+En-tête `Content-Type: application/json`, corps de 4096 octets maximum :
+
+```json
+{
+  "origin": {"latitude": 33.59, "longitude": -7.62},
+  "destination": {"latitude": 33.6, "longitude": -7.62}
+}
+```
+
+Ces coordonnées sont fictives pour la démo. Les deux positions doivent être
+des nombres finis (pas de texte, booléen, NaN ou infini), dans le rectangle
+technique inclusif **20 ≤ latitude ≤ 37, −18 ≤ longitude ≤ 0**. Ce rectangle
+large est une limite de service, pas une délimitation administrative. La
+séparation origine/destination doit être **≤ 100 000 m à vol d'oiseau**, calculée
+sur une sphère de rayon 6 371 008,8 m avant tout appel OSRM. La longueur de route
+peut dépasser cette séparation. Champs supplémentaires, corps invalide et
+paramètres de requête sont refusés avec le même 422 générique, sans écho d'entrée.
+
+HTTP 200 en succès :
+
+| Champ | Type / unité |
+|---|---|
+| `status` | `ok` |
+| `profile` | `driving`, voiture |
+| `distance_m` | nombre fini ≥ 0, mètres par la route, fourni par OSRM |
+| `duration_s` | nombre fini ≥ 0, secondes estimées fournies par OSRM, sans trafic temps réel |
+| `geometry` | GeoJSON `{type: "LineString", coordinates: [[longitude, latitude], ...]}` |
+
+La géométrie simplifiée doit contenir entre 2 et 20 000 points WGS84 valides.
+La réponse OSRM lue est limitée à 1 000 000 octets. Une réponse invalide ne donne
+pas de métriques partielles. OSRM peut recaler les points sur la voirie : le
+tracé peut commencer/finir à proximité des positions exactes.
+
+`NoRoute` ou `NoSegment` d'OSRM donne HTTP 200 :
+
+```json
+{"status":"no_route","profile":"driving","distance_m":null,"duration_s":null,"geometry":null}
+```
+
+| HTTP | `detail.code` | Situation |
+|---|---|---|
+| 422 | `invalid_request` | Corps, coordonnées, zone ou séparation invalides |
+| 429 | `rate_limited` | Limiteur local ou refus OSRM ; en-tête `Retry-After` en secondes |
+| 502 | `invalid_response` | JSON, géométrie, métriques ou taille de réponse invalides |
+| 503 | `unavailable` | Configuration, réseau, service OSRM ou redirection refusée |
+| 504 | `timeout` | Délai total OSRM de 3 secondes dépassé |
+
+Toutes ces erreurs ont la forme générique
+`{"detail":{"code":"…","message":"Trajet indisponible."}}` : aucune entrée,
+URL externe, réponse OSRM brute ou exception interne n'est renvoyée.
+
+### Configuration, débit et confidentialité du trajet
+
+- `OSRM_BASE_URL` : défaut `https://router.project-osrm.org` pour le développement.
+  Une autre base HTTP/HTTPS peut inclure un préfixe de chemin ; le serveur ciblé
+  doit utiliser un profil voiture. Valeur vide, identifiants, query ou fragment
+  dans la configuration : 503, sans repli silencieux vers le service public.
+- L'API appelle `route/v1/driving/<longitude,latitude>;<longitude,latitude>` avec
+  `geometries=geojson`, `overview=simplified`, `steps=false`, `alternatives=false`
+  et `generate_hints=false`. Les redirections et proxys implicites d'environnement
+  ne sont pas utilisés. User-Agent : `NightPharmacyFinder/0.1 (university demo)`.
+- Limiteur partagé par tous les clients du **même processus** : un départ par
+  seconde maximum, une demande en cours, aucune file ni nouvelle tentative
+  automatique. Un 429 OSRM prolonge le blocage selon `Retry-After` (secondes/date
+  HTTP, défaut une seconde si invalide). Le limiteur ne garde que des temps,
+  aucune position. Mode public : une API commune, **un seul worker**. Plusieurs
+  processus/PC ne partagent pas ce limiteur ; coordonner l'équipe ou héberger OSRM.
+- Le mobile lance une demande pour la première pharmacie affichée, puis seulement
+  sur le bouton explicite Réessayer le trajet, visible uniquement si le temps
+  est indisponible (absent pendant le calcul et après un succès). Décompter `Retry-After` ne déclenche
+  jamais de requête. Délai mobile : 5 secondes. Nouvelle recherche/fermeture :
+  AbortController et rejet des réponses tardives, positions et tracés effacés.
+- Aucun stockage persistant ou cache de trajets dans l'application/API, ni
+  journalisation de coordonnées/corps/URL OSRM. Les logs HTTP de `httpx2`/`httpcore2`
+  sont filtrés dans le contexte OSRM, y compris à DEBUG. Conserver `--no-access-log`
+  et ne pas activer de capture des corps dans un proxy ou outil d'observation.
+- **Origine et destination sont envoyées au tiers public, qui conserve ses propres
+  logs**. HTTPS chiffre le transport, pas le contenu reçu par cet opérateur.
+  Cette conservation externe ne peut pas être supprimée par notre code.
+  Localement, seules la demande en cours et la session mobile courante sont en mémoire.
+- Attribution lisible dans l'app : données © contributeurs OpenStreetMap,
+  calcul OSRM, liens licence/OSRM et « Corriger la carte », sans coordonnées.
+
+Politiques consultées : [OSRM Demo server](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server),
+[opérateur FOSSGIS : usage et logs](https://routing.openstreetmap.de/about.html),
+[API OSRM](https://project-osrm.org/docs/v26.6.1/http.html).
+Usage public raisonnable, non commercial, maximum 1 requête/s, sans garantie
+de disponibilité, latence ou fraîcheur des données. Aucun compte, clé ou paiement
+n'est créé par le projet. La page détaillée FOSSGIS en allemand était protégée
+contre l'accès automatisé ; son résumé officiel et le wiki OSRM sont accessibles.
