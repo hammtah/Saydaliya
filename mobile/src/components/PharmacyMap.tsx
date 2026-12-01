@@ -1,0 +1,111 @@
+import { Component, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import type { Position } from '../api/types';
+import { createMapLoadController, getMapGeometry, getPositionMarker } from './mapGeometry';
+
+type Props = {
+  origin: Position | null;
+  pharmacy: Position | null;
+  pharmacyName: string;
+  source: 'current' | 'demo';
+};
+type Maps = typeof import('react-native-maps');
+
+class MapBoundary extends Component<{ children: ReactNode; onFailure(): void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onFailure(); } // No raw error, coordinate or stack logging.
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+/** Shared, non-interactive preview. Knows neither nearest sessions nor confirmations. */
+export function PharmacyMap({ origin, pharmacy, pharmacyName, source }: Props) {
+  const [width, setWidth] = useState(320);
+  const geometry = getMapGeometry(origin, pharmacy, width, 240);
+  const controller = useMemo(() => createMapLoadController(),
+    [origin?.latitude, origin?.longitude, pharmacy?.latitude, pharmacy?.longitude, source, pharmacyName]);
+  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const [native, setNative] = useState<{ maps: Maps; attempt: number; controller: typeof controller } | null>(null);
+
+  useEffect(() => {
+    if (geometry.ok) controller.retry();
+    return () => controller.stop();
+  }, [controller, geometry.ok]);
+  useEffect(() => {
+    if (state.attempt === 0 || !geometry.ok) return;
+    let active = true;
+    void import('react-native-maps').then(maps => {
+      if (active && controller.accepts(state.attempt)) setNative({ maps, attempt: state.attempt, controller });
+    }).catch(() => { if (active) controller.fail(state.attempt); });
+    return () => { active = false; };
+  }, [controller, state.attempt, geometry.ok]);
+
+  const module = native?.controller === controller && native.attempt === state.attempt ? native.maps : null;
+  const fallback = !geometry.ok || state.status === 'error';
+  const { title: userLabel, color: userColor } = getPositionMarker(source);
+
+  return (
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.title}>Carte · à vol d’oiseau</Text>
+      <Text style={[styles.legend, { color: userColor }]}>{userLabel}</Text>
+      <Text style={styles.legend}>Pharmacie : {pharmacyName}</Text>
+      {fallback ? (
+        <Text accessibilityRole="alert" style={styles.body}>
+          {!geometry.ok ? geometry.message : 'La carte n’a pas pu être chargée. La fiche et ses boutons restent disponibles.'}
+        </Text>
+      ) : (
+        <View style={styles.frame} pointerEvents="none"
+          onLayout={event => setWidth(event.nativeEvent.layout.width)}>
+          {module ? (
+            <MapBoundary key={state.attempt} onFailure={() => controller.fail(state.attempt)}>
+              <module.default style={StyleSheet.absoluteFill} region={geometry.region}
+                scrollEnabled={false} zoomEnabled={false} zoomTapEnabled={false}
+                rotateEnabled={false} pitchEnabled={false} toolbarEnabled={false}
+                showsUserLocation={false} showsMyLocationButton={false}
+                onMapLoaded={() => controller.loaded(state.attempt)}
+                onMapReady={() => { if (Platform.OS === 'ios') controller.loaded(state.attempt); }}>
+                <module.Marker coordinate={geometry.origin} title={userLabel} pinColor={userColor} />
+                <module.Marker coordinate={geometry.pharmacy} title={pharmacyName} pinColor="#176b58" />
+                <module.Polyline coordinates={[geometry.origin, geometry.pharmacy]}
+                  strokeColor="#176b58" strokeWidth={3} geodesic />
+              </module.default>
+            </MapBoundary>
+          ) : null}
+          {state.status === 'loading' ? (
+            <View style={styles.loading} accessibilityLiveRegion="polite">
+              <ActivityIndicator color="#176b58" />
+              <Text style={styles.body}>Chargement de la carte…</Text>
+            </View>
+          ) : null}
+        </View>
+      )}
+      {geometry.ok ? (
+        <Pressable accessibilityRole="button" onPress={controller.retry}
+          style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
+          <Text style={styles.buttonText}>Réessayer la carte</Text>
+        </Pressable>
+      ) : null}
+      {!fallback && state.status === 'ready' ? (
+        <Text style={styles.caption}>Si le fond reste vide, utilisez « Réessayer la carte ». La fiche reste disponible.</Text>
+      ) : null}
+      <Text style={styles.caption}>Liaison directe, sans itinéraire routier. Aperçu non interactif.</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { backgroundColor: '#ffffff', padding: 20, borderRadius: 16, gap: 12 },
+  title: { fontSize: 20, fontWeight: '700', color: '#173b35' },
+  legend: { fontSize: 15, lineHeight: 22, color: '#176b58', fontWeight: '600' },
+  body: { fontSize: 16, lineHeight: 24, color: '#4c625e' },
+  caption: { fontSize: 13, lineHeight: 19, color: '#4c625e' },
+  frame: { height: 240, overflow: 'hidden', borderRadius: 12, backgroundColor: '#edf2f0' },
+  loading: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
+    alignItems: 'center', justifyContent: 'center', gap: 12,
+    backgroundColor: '#edf2f0' },
+  button: { minHeight: 48, borderWidth: 1, borderColor: '#176b58', borderRadius: 12, padding: 12,
+    alignItems: 'center', justifyContent: 'center' },
+  buttonText: { color: '#176b58', fontSize: 16, fontWeight: '600' },
+  pressed: { opacity: 0.6 },
+});

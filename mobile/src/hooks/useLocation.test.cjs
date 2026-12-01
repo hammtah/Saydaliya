@@ -22,6 +22,7 @@ test.after(() => {
 const { createLocationService, LocationError, LOCATION_TIMEOUT_MS } = require('./useLocation.ts');
 const { createSearchSession, DEMO_POSITION } = require('../features/nearest/SearchProvider.tsx');
 const { ApiError } = require('../api/client.ts');
+const { createExternalActions } = require('../features/nearest/externalActions.ts');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const hasCode = code => error => error instanceof LocationError && error.code === code;
 const granted = { granted: true, canAskAgain: true };
@@ -204,8 +205,12 @@ test('Timeout puis retry : ancien fix tardif ignoré, seule la nouvelle position
   await flush();
   assert.deepEqual(sent, [{ latitude: newFix.coords.latitude, longitude: newFix.coords.longitude }]);
   assert.equal(session.getSnapshot().status, 'success');
-  assert.ok(!JSON.stringify(session.getSnapshot()).includes(String(newFix.coords.latitude)));
+  // c2 needs this search's origin to draw the map, in memory only.
+  assert.deepEqual(session.getSnapshot().origin, {
+    latitude: newFix.coords.latitude, longitude: newFix.coords.longitude,
+  });
   session.dispose();
+  assert.equal(session.getSnapshot().origin, null);
 });
 
 test('Démo uniquement sur choix explicite : aucune permission ni position native demandée', async () => {
@@ -276,20 +281,23 @@ test('Nouvelle localisation : ancienne fiche et ancienne précision immédiateme
   session.search();
   await flush();
   assert.equal(session.getSnapshot().status, 'success');
+  assert.deepEqual(session.getSnapshot().origin, { latitude: FIX.coords.latitude, longitude: FIX.coords.longitude });
   session.search();
   assert.equal(session.getSnapshot().status, 'locating');
   assert.deepEqual(session.getSnapshot().results, []);
   assert.equal(session.getSnapshot().location, null);
+  assert.equal(session.getSnapshot().origin, null);
   pending.reject(new LocationError('unavailable'));
   await flush();
   assert.equal(session.getSnapshot().status, 'error');
   assert.deepEqual(session.getSnapshot().results, []);
+  assert.equal(session.getSnapshot().origin, null);
   session.dispose();
 });
 
 test('Coordonnées absentes des erreurs et des logs applicatifs', async () => {
   const calls = [];
-  const saved = { log: console.log, warn: console.warn, error: console.error };
+  const saved = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug };
   for (const key of Object.keys(saved)) console[key] = (...args) => calls.push(args);
   try {
     const { service } = fixture({ async getCurrentPositionAsync() { throw new Error(JSON.stringify(FIX)); } });
@@ -303,11 +311,105 @@ test('Coordonnées absentes des erreurs et des logs applicatifs', async () => {
     await flush();
     assert.ok(session.getSnapshot().error instanceof ApiError);
     assert.ok(!session.getSnapshot().error.message.includes(String(FIX.coords.latitude)));
+    assert.equal(session.getSnapshot().origin, null);
     session.dispose();
   } finally {
     Object.assign(console, saved);
   }
   assert.deepEqual(calls, []);
+});
+
+test('Origine c2 : mémoire de la réussite seulement ; aucun stockage, log ou origine dans le lien de navigation', async () => {
+  const writes = [], logs = [], urls = [];
+  const savedStorage = new Map();
+  const savedConsole = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug };
+  for (const key of ['localStorage', 'sessionStorage']) {
+    savedStorage.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, value: {
+      setItem(...args) { writes.push(args); throw new Error('Persistent storage forbidden'); },
+      getItem() { throw new Error('Position history forbidden'); },
+    } });
+  }
+  for (const key of Object.keys(savedConsole)) console[key] = (...args) => logs.push(args);
+  let session;
+  try {
+    const response = deferred();
+    session = createSearchSession(async () => response.promise, fixture().service);
+    session.search();
+    await flush();
+    assert.equal(session.getSnapshot().status, 'loading');
+    assert.equal(session.getSnapshot().origin, null);
+    response.resolve([pharmacy]);
+    await flush();
+    assert.deepEqual(session.getSnapshot().origin, { latitude: FIX.coords.latitude, longitude: FIX.coords.longitude });
+    const actions = createExternalActions(session.getSnapshot().results[0], async url => { urls.push(url); });
+    assert.equal(await actions.run('navigate'), true);
+    const url = new URL(urls[0]);
+    assert.deepEqual([...url.searchParams.keys()], ['api', 'destination']);
+    assert.equal(url.searchParams.get('destination'), `${pharmacy.latitude},${pharmacy.longitude}`);
+    assert.equal(url.searchParams.has('origin'), false);
+    for (const coordinate of [FIX.coords.latitude, FIX.coords.longitude]) {
+      assert.ok(!url.href.includes(String(coordinate)));
+    }
+    session.dispose();
+    assert.equal(session.getSnapshot().origin, null);
+    const empty = createSearchSession(async () => [], fixture().service);
+    empty.search();
+    await flush();
+    assert.equal(empty.getSnapshot().status, 'empty');
+    assert.equal(empty.getSnapshot().origin, null);
+    empty.dispose();
+  } finally {
+    session?.dispose();
+    Object.assign(console, savedConsole);
+    for (const [key, descriptor] of savedStorage) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+  assert.deepEqual(writes, []);
+  assert.deepEqual(logs, []);
+});
+
+test('Garde de confidentialité : aucun logger ni stockage persistant dans le flux localisation/carte/navigation', () => {
+  const path = require('node:path');
+  const files = [
+    'useLocation.ts', '../features/nearest/SearchProvider.tsx', '../api/client.ts',
+    '../components/PharmacyMap.tsx', '../components/mapGeometry.ts',
+    '../features/nearest/externalActions.ts', '../features/nearest/PharmacyCard.tsx',
+  ];
+  const forbiddenModules = /(?:async-storage|secure-store|file-system|react-native-fs|mmkv|(?:node:)?fs(?:\/|$))/i;
+  const forbiddenStorage = new Set(['localStorage', 'sessionStorage', 'AsyncStorage', 'SecureStore', 'FileSystem', 'MMKV', 'indexedDB']);
+  for (const file of files) {
+    const name = path.resolve(__dirname, file);
+    const source = ts.createSourceFile(name, fs.readFileSync(name, 'utf8'), ts.ScriptTarget.Latest, true);
+    function inspect(node) {
+      if (ts.isStringLiteral(node) && forbiddenModules.test(node.text)) {
+        assert.fail(`Persistent storage module forbidden in ${file}`);
+      }
+      if (ts.isIdentifier(node)) assert.ok(!forbiddenStorage.has(node.text), `Storage forbidden in ${file}`);
+      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+        assert.notEqual(node.expression.text, 'console', `Application logging forbidden in ${file}`);
+      }
+      ts.forEachChild(node, inspect);
+    }
+    inspect(source);
+  }
+  // Expo Router receives paths only, never the real coordinates as route params.
+  for (const file of ['../app/index.tsx', '../app/result.tsx']) {
+    const name = path.resolve(__dirname, file);
+    const source = ts.createSourceFile(name, fs.readFileSync(name, 'utf8'), ts.ScriptTarget.Latest, true);
+    function inspectRoutes(node) {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'router'
+        && ['navigate', 'push', 'replace'].includes(node.expression.name.text)) {
+        assert.ok(ts.isStringLiteral(node.arguments[0]), 'Coordinates or objects forbidden as route params');
+        assert.ok(!node.arguments[0].text.includes('?'), 'Query params forbidden in these search routes');
+      }
+      ts.forEachChild(node, inspectRoutes);
+    }
+    inspectRoutes(source);
+  }
 });
 
 test('Annulation avant permission : aucun résultat tardif ni appel API', async () => {

@@ -8,7 +8,7 @@ gérés par le Compose existant.
 ## Arborescence cible
 
 **E** : existant conservé. **Socle** : présent dans le socle commun.
-**Présent** : implémenté depuis le socle, dans les étapes a, b1, b2 et c1 de la Slice C.
+**Présent** : implémenté depuis le socle, dans les étapes a, b1, b2, c1 et c2 de la Slice C.
 **Prévu** : à créer seulement avec une fonctionnalité réelle ; ces fichiers et
 dossiers ne sont pas créés à l'avance. Les responsabilités désignent des slices,
 pas des personnes. « Commun, préparé par C » reste un module partagé.
@@ -61,7 +61,9 @@ Pharmacy-Garden/
 │       │   ├── client.ts                 Socle · Commun — HTTP, EXPO_PUBLIC_API_URL
 │       │   └── types.ts                  Présent · Commun, préparé par C — types des réponses API
 │       ├── components/
-│       │   └── PharmacyMap.tsx           Prévu · Commun, préparé par A avec C — carte
+│       │   ├── PharmacyMap.tsx           Présent · Commun, préparé par C pour A/C — aperçu de deux positions
+│       │   ├── mapGeometry.ts            Présent · Commun — cadrage et cycle de chargement de carte
+│       │   └── mapGeometry.test.cjs      Présent · Commun — coordonnées, cadrage, délai et nouvel essai
 │       ├── hooks/
 │       │   ├── useLocation.ts            Présent · Commun, préparé par C — position et erreurs
 │       │   └── useLocation.test.cjs      Présent · Commun, préparé par C — permission/GPS/réglages simulés
@@ -138,7 +140,8 @@ couches ou de dossiers vides pour anticiper la suite.
   n'importent pas les écrans ni les fonctionnalités.
 
 Pour la V1, `result.tsx` lit la session de recherche mémorisée par
-`SearchProvider` : au plus trois résultats, la source et la qualité de localisation.
+`SearchProvider` : au plus trois résultats, la source et la qualité de localisation,
+et depuis c2 `origin`, la position de la recherche réussie, uniquement en mémoire.
 b2 affiche seulement le premier résultat ; la position actuelle est obtenue au
 clic avec le hook commun `useLocation`, sans position ancienne de secours. La
 position de démo, définie une seule fois dans le provider, exige un choix explicite.
@@ -147,8 +150,10 @@ permission pendant l'utilisation et limite l'acquisition à quinze secondes apr�
 la réponse à cette permission. Une réponse tardive est ignorée ; Réessayer relit
 permission et services, y compris après un retour des réglages. L'échec de leur
 ouverture est affiché. La précision inconnue ou approximative est signalée.
-Les coordonnées réelles ne sont ni persistées, ni conservées dans la session,
-ni journalisées par l'application. Le GET les transporte dans l'URL : HTTP local
+`origin` reste nul pendant l'acquisition et l'appel API, après un résultat vide
+ou un échec, puis est effacé à chaque nouvelle recherche et à la fermeture de
+session. Aucun stockage persistant, historique, log ou paramètre de route Expo
+ne reçoit les coordonnées réelles. Le GET nearest les transporte dans l'URL : HTTP local
 n'est pas chiffré ; lancer l'API avec `--no-access-log` et contrôler les éventuels
 logs externes avant un test réel. Voir le protocole du README.
 L'index et le passage à la pharmacie suivante sont prévus pour la
@@ -170,6 +175,17 @@ d'erreur. L'état est propre à chaque résultat ; après retour de l'applicatio
 externe, il libère l'ouverture en attente. Une nouvelle action ignore les réponses
 tardives des ouvertures précédentes. Aucune
 permission d'appel direct ou nouvelle dépendance n'est requise.
+
+`result.tsx` assemble la fiche et le composant partagé `PharmacyMap.tsx`.
+La carte reçoit des positions/libellés par props, sans importer `nearest/` ou
+demander une localisation. A peut la réutiliser avec une pharmacie sélectionnée.
+Repères et légende distinguent réel et démo ; la liaison est à vol d'oiseau.
+L'aperçu non interactif laisse défiler la fiche. La géométrie valide les données
+et cadre les deux points ; valeurs absentes/invalides, points identiques ou
+limites polaires affichent un repli. Son cycle de chargement est indépendant :
+délai, erreur et Réessayer ne relancent ni recherche ni GPS. Les événements d'un
+ancien essai sont ignorés. Le README explique la limite du signal de chargement
+Apple Maps. Le bouton Naviguer ne transmet toujours que la destination pharmacie.
 
 ## Fichiers partagés et pull requests
 
@@ -199,11 +215,12 @@ Discuter le changement avec l'équipe et mettre à jour ce document dans la mêm
 pull request. Le backend contient `/health` et l'API nearest (étape a de C).
 Le mobile appelle nearest et affiche une première fiche à position actuelle
 ou de démo explicite, avec des états de localisation, chargement, résultat vide
-et erreurs distinctes. c1 ajoute Appeler et Naviguer ; carte, partage, confirmation,
-filtre mobile, traduction et thème sombre restent prévus pour la suite.
+et erreurs distinctes. c1 ajoute Appeler et Naviguer ; c2 ajoute la carte du résultat.
+Carte d'accueil, partage, confirmation, filtre mobile, traduction et thème sombre
+restent prévus pour la suite.
 Les fichiers communs concernés par b2 sont le hook `useLocation` et son test,
 l'accueil, la configuration Expo, les dépendances/verrouillage et la documentation.
-La seule nouvelle dépendance directe est `expo-location`, installée avec Expo ;
+La dépendance ajoutée pour b2 est `expo-location`, installée avec Expo ;
 l'override transitive `react-dom` aligne son peer avec la version React du SDK.
 Le mode démo de `tests/test_nearest.py` accepte un hôte/port explicite pour
 l'essai téléphone sur base jetable et désactive les logs d'accès ; les cas de test
@@ -215,3 +232,10 @@ L'option `--demo-phone` de `tests/test_nearest.py` est réservée au mode démo 
 elle place un numéro explicitement fictif sur le premier résultat de la base
 jetable, avec vérification de propriété avant écriture. Sans cette option,
 comportement et cas de test existants sont conservés.
+Les fichiers communs concernés par c2 sont le composant de carte et sa logique,
+le verrouillage et les dépendances mobiles, ainsi que README et architecture.
+La seule nouvelle dépendance directe de c2 est `react-native-maps`, installée
+avec Expo. Le test de confidentialité est adapté explicitement à `origin`
+temporaire ; les interdictions de stockage/log/navigation avec la position
+utilisateur restent vérifiées. La clé et la configuration d'un futur build
+Android sont uniquement documentées, sans modification d'`app.config.ts`.

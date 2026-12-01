@@ -6,6 +6,7 @@ import { PharmacyCard } from '../features/nearest/PharmacyCard';
 import { useNearest } from '../features/nearest/useNearest';
 import { LocationSummary } from '../features/nearest/LocationSummary';
 import { LocationError } from '../hooks/useLocation';
+import { PharmacyMap } from '../components/PharmacyMap';
 
 export default function ResultScreen() {
   const router = useRouter();
@@ -43,7 +44,10 @@ export default function ResultScreen() {
             <Text style={styles.body}>{state.error.message}</Text>
           </View>
         ) : first ? (
-          <PharmacyCard pharmacy={first} />
+          <>
+            <PharmacyCard pharmacy={first} />
+            <PharmacyMap origin={state.origin} pharmacy={first} pharmacyName={first.name} source={state.source} />
+          </>
         ) : (
           <View style={styles.panel} accessibilityLiveRegion="polite">
             <Text accessibilityRole="header" style={styles.title}>Aucune pharmacie ouverte trouvée</Text>
