@@ -15,6 +15,7 @@ type SearchBase = {
   results: NearestPharmacy[];
   source: 'current' | 'demo';
   location: SearchLocation | null;
+  origin: Position | null;
   settingsOpening: boolean;
   settingsError: string | null;
 };
@@ -27,7 +28,7 @@ export type SearchState = SearchBase & (
 /** Small in-memory session, independent of navigation and native components. */
 export function createSearchSession(fetchNearest = getNearest, locations = createLocationService()) {
   const base = (source: 'current' | 'demo', location: SearchLocation | null = null): SearchBase => ({
-    results: [], source, location, settingsOpening: false, settingsError: null,
+    results: [], source, location, origin: null, settingsOpening: false, settingsError: null,
   });
   const demoLocation = (): SearchLocation => ({ source: 'demo', position: DEMO_POSITION, accuracy_m: null, approximate: false });
   let state: SearchState = { ...base('current'), status: 'idle' };
@@ -58,7 +59,7 @@ export function createSearchSession(fetchNearest = getNearest, locations = creat
             if (pending === controller) publish({ ...base(source), status: 'locating', phase });
           });
           position = fix.position;
-          // Keep quality/source only, never the user's coordinates in session state.
+          // Quality may be shown on failure; coordinates enter state only on success.
           location = { source: 'current', accuracy_m: fix.accuracy_m, approximate: fix.approximate };
         }
         if (pending !== controller) return;
@@ -67,7 +68,8 @@ export function createSearchSession(fetchNearest = getNearest, locations = creat
         if (pending !== controller) return;
         pending = null;
         const results = rows.slice(0, 3);
-        publish({ ...base(source, location), status: results.length ? 'success' : 'empty', results });
+        publish({ ...base(source, location), status: results.length ? 'success' : 'empty', results,
+          origin: results.length ? { latitude: position.latitude, longitude: position.longitude } : null });
       } catch (error) {
         if (pending !== controller) return;
         pending = null;
