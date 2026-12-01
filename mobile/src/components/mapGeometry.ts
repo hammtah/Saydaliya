@@ -12,7 +12,7 @@ const unproject = (value: number) => degrees(2 * Math.atan(Math.exp(value)) - Ma
 
 type Region = Position & { latitudeDelta: number; longitudeDelta: number };
 export type MapGeometry =
-  | { ok: true; origin: Position; pharmacy: Position; region: Region }
+  | { ok: true; origin: Position; pharmacy: Position; line: Position[]; region: Region }
   | { ok: false; message: string };
 
 function position(value: unknown): Position | null {
@@ -24,32 +24,44 @@ function position(value: unknown): Position | null {
 }
 
 /** Bounds in Mercator space, with a minimum span and the shorter longitude arc. */
-export function getMapGeometry(from: unknown, to: unknown, width = 320, height = 240): MapGeometry {
+export function getMapGeometry(from: unknown, to: unknown, width = 320, height = 240,
+  path?: readonly Position[]): MapGeometry {
   const origin = position(from), pharmacy = position(to);
   if (!origin || !pharmacy) return { ok: false, message: 'Carte indisponible : une position est absente ou invalide.' };
-  const longitudeGap = wrap(pharmacy.longitude - origin.longitude);
-  if (origin.latitude === pharmacy.latitude && longitudeGap === 0) {
+  if (path && (!Array.isArray(path) || path.length < 2 || path.length > 20000 || path.some(point => !position(point)))) {
+    return { ok: false, message: 'Le tracé fourni ne permet pas d’afficher la carte.' };
+  }
+  const line = path ? path.map(point => position(point)!) : [origin, pharmacy];
+  const points = [origin, pharmacy, ...line];
+  if (points.every(point => point.latitude === origin.latitude && wrap(point.longitude - origin.longitude) === 0)) {
     return { ok: false, message: 'Les deux positions sont identiques. La fiche reste disponible sans carte.' };
   }
-  if (Math.abs(origin.latitude) > MERCATOR_LIMIT || Math.abs(pharmacy.latitude) > MERCATOR_LIMIT) {
+  if (points.some(point => Math.abs(point.latitude) > MERCATOR_LIMIT)) {
     return { ok: false, message: 'Ces positions sont trop proches des pôles pour cet aperçu cartographique.' };
   }
   const safeWidth = Number.isFinite(width) && width > 0 ? width : 320;
   const safeHeight = Number.isFinite(height) && height > 0 ? height : 240;
   const aspect = Math.max(0.25, Math.min(4, safeWidth / safeHeight));
-  const y1 = project(origin.latitude), y2 = project(pharmacy.latitude);
-  const centerY = (y1 + y2) / 2;
-  let xSpan = radians(Math.max(MIN_SPAN, Math.abs(longitudeGap) * PAD));
-  let ySpan = Math.max(radians(MIN_SPAN), Math.abs(y1 - y2) * PAD);
+  // The complement of the largest circular gap contains every route vertex.
+  const longitudes = points.map(point => (point.longitude + 360) % 360).sort((a, b) => a - b);
+  let gap = -1, start = longitudes[0];
+  for (let i = 0; i < longitudes.length; i++) {
+    const next = longitudes[(i + 1) % longitudes.length] + (i === longitudes.length - 1 ? 360 : 0);
+    if (next - longitudes[i] > gap) { gap = next - longitudes[i]; start = next % 360; }
+  }
+  const ys = points.map(point => project(point.latitude));
+  const minY = Math.min(...ys), maxY = Math.max(...ys), centerY = (minY + maxY) / 2;
+  let xSpan = radians(Math.max(MIN_SPAN, (360 - gap) * PAD));
+  let ySpan = Math.max(radians(MIN_SPAN), (maxY - minY) * PAD);
   xSpan = Math.max(xSpan, ySpan * aspect);
   ySpan = Math.max(ySpan, xSpan / aspect);
   const north = unproject(Math.min(Math.PI, centerY + ySpan / 2));
   const south = unproject(Math.max(-Math.PI, centerY - ySpan / 2));
   return {
-    ok: true, origin, pharmacy,
+    ok: true, origin, pharmacy, line,
     region: {
       latitude: (north + south) / 2,
-      longitude: wrap(origin.longitude + longitudeGap / 2),
+      longitude: wrap(start + (360 - gap) / 2),
       latitudeDelta: north - south,
       // Exactly 360 can collapse to equal bounds after native longitude normalization.
       longitudeDelta: Math.min(359.99, degrees(xSpan)),
@@ -61,6 +73,10 @@ export function getPositionMarker(source: 'current' | 'demo') {
   return source === 'demo'
     ? { title: 'Position de démo', color: '#b45309' }
     : { title: 'Votre position lors de la recherche', color: '#2563eb' };
+}
+
+export function positionsFromGeoJson(coordinates: readonly (readonly [number, number])[]): Position[] {
+  return coordinates.map(([longitude, latitude]) => ({ latitude, longitude }));
 }
 
 type LoadState = { status: 'loading' | 'ready' | 'error'; attempt: number };

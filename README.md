@@ -7,6 +7,7 @@ ou depuis une position de démo choisie explicitement. Il affiche la première
 pharmacie et conserve jusqu'à trois résultats en mémoire. c1 ajoute l'ouverture
 du composeur et d'un itinéraire externe Google Maps ; c2 ajoute une carte d'aperçu
 avec la liaison à vol d'oiseau entre la position de recherche et la pharmacie.
+c3 calcule séparément un trajet voiture OSRM et garde cette liaison en repli.
 Le contrôle `/health` ne vérifie ni PostgreSQL ni Kafka et ne nécessite pas Docker.
 
 **Avant de contribuer, lire [l'architecture commune](docs/architecture.md)**,
@@ -116,6 +117,7 @@ Depuis la racine :
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_api.py -v
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_routes.py -v
 .\.venv\Scripts\python.exe -m pip check
 ```
 
@@ -125,8 +127,8 @@ Depuis `mobile/` :
 npm run typecheck
 npm run check:expo
 npx expo-doctor
-node --test src/features/nearest/nearest.test.cjs src/hooks/useLocation.test.cjs src/features/nearest/externalActions.test.cjs src/components/mapGeometry.test.cjs
-npx expo export --platform android --output-dir .expo/c2-android --max-workers 2
+node --test src/features/nearest/nearest.test.cjs src/hooks/useLocation.test.cjs src/features/nearest/externalActions.test.cjs src/components/mapGeometry.test.cjs src/features/nearest/route.test.cjs
+npx expo export --platform android --output-dir .expo/c3-android --max-workers 2
 ```
 
 `npm run check:expo` vérifie les versions attendues par le SDK, sans les corriger.
@@ -464,6 +466,134 @@ Ce changement ne crée ni compte, ni facturation, ni clé, ni dossier natif,
 ni configuration de build installable. `app.config.ts` reste inchangé.
 Références : [Expo et react-native-maps](https://docs.expo.dev/versions/latest/sdk/map-view/),
 [configuration Android officielle Google](https://developers.google.com/maps/documentation/android-sdk/get-api-key).
+
+## Mobile c3 — trajet voiture OSRM
+
+Après nearest, le mobile appelle uniquement notre **POST `/api/routes/driving`**
+pour la pharmacie affichée. La fiche apparaît immédiatement et reste utilisable
+pendant ce calcul indépendant. Le classement des pharmacies et le champ nearest
+`distance_m` restent à vol d'oiseau ; c3 ne cherche pas le plus rapide des trois.
+
+En succès, la fiche distingue distance **par la route**, durée estimée arrondie
+en minutes **hors trafic temps réel**, et distance **à vol d'oiseau**. Pour moins
+de 60 secondes positives, elle affiche « moins d'une minute ». OSRM fournit les
+mètres, secondes et le tracé GeoJSON : aucune vitesse/durée n'est déduite de la
+distance aérienne. La carte cadre tous les points du trajet, pas seulement ses
+extrémités. Les points OSRM peuvent être recalés sur la voirie.
+
+En cas d'absence de trajet, zone refusée, erreur ou délai dépassé : **Temps
+indisponible**, ligne droite c2 et fiche conservée. **Réessayer le trajet** apparaît
+uniquement dans cet état, jamais après un succès ; pendant le calcul, un indicateur
+de chargement le remplace. Il fait une nouvelle demande seulement au clic ; **Réessayer la carte** ne refait aucun
+appel OSRM. Sur 429, `Retry-After` bloque le réessai jusqu'à l'échéance ; le compte
+à rebours ne lance aucune requête. Une nouvelle recherche annule l'ancienne via
+AbortController, efface son tracé et ignore sa réponse tardive.
+
+### Serveur et limites
+
+`OSRM_BASE_URL`, variable du **backend uniquement**, vaut en développement
+`https://router.project-osrm.org`. On peut la remplacer par une instance voiture
+hébergée sans changer le code. Une valeur vide ou invalide désactive le calcul
+avec un 503, sans contacter silencieusement le serveur public. Aucun compte,
+clé, paiement ou autre dépendance n'est ajouté.
+
+Le paquet exact est **`httpx2==2.16.2`**, déjà déclaré dans `requirements.txt` et
+installé pour les tests FastAPI/Starlette. Il est désormais aussi utilisé côté
+API pour OSRM. Les métadonnées locales FastAPI/Starlette le mentionnent dans
+leurs extras standard/full ; ce n'est pas une dépendance automatique du FastAPI
+minimal. Sa version reste inchangée. GeoJSON évite un décodeur polyline externe.
+
+Le trajet accepte seulement des nombres finis dans le rectangle technique
+**latitude 20 à 37 / longitude −18 à 0**, bornes incluses, et une séparation
+**≤ 100 km à vol d'oiseau**. Ces limites sont vérifiées avant OSRM ; ce rectangle
+n'est pas une délimitation administrative. Le reste du contrat nearest conserve
+ses bornes WGS84 habituelles. La route calculée peut être plus longue que 100 km.
+
+L'API adresse OSRM en **longitude,latitude**, profil voiture `driving`, avec
+géométrie simplifiée, sans alternatives ni instructions pas à pas. Délai total
+serveur : **3 s**, mobile : **5 s**. User-Agent identifiant le projet. Limiteur
+commun à tous les clients du processus : **un départ/s**, une requête en cours,
+pas de file ou relance automatique. Le 429 OSRM prolonge ce blocage.
+
+Pour la démo publique : **une API partagée, un seul worker**, sans `--workers 2`
+ni instances simultanées indépendantes. Le limiteur mémoire n'est pas distribué
+entre plusieurs PC/processus. L'équipe doit se coordonner ou utiliser une
+instance OSRM maîtrisée pour un autre déploiement. Le service public est réservé
+à un usage raisonnable, non commercial, sans garantie de disponibilité.
+
+### Confidentialité
+
+Le POST trajet reçoit les positions dans son corps, jamais dans son URL. Ses
+erreurs sont génériques et sans écho des entrées ; ses réponses ont
+`Cache-Control: no-store`. Aucun stockage persistant/cache de trajets applicatif,
+corps ou URL OSRM dans nos logs. Les logs HTTP du client sont filtrés pendant la
+demande OSRM, même à DEBUG. Ne pas activer de journalisation des corps sur le
+serveur/proxy/APM ; conserver les lancements Uvicorn avec `--no-access-log`.
+La session mobile garde le résultat et la géométrie en mémoire seulement.
+
+**Le tiers public reçoit l'origine et la destination dans l'URL de son API OSRM
+et conserve des logs.** Notre code ne peut pas supprimer cette conservation
+externe. L'application le signale et affiche les attributions OSM/OSRM et le lien
+« Corriger la carte », sans coordonnées dans ces liens. Le GET nearest historique
+transmet toujours latitude/longitude dans son URL, explicitement conservé par
+l'équipe ; la nouvelle règle sans coordonnées dans l'URL s'applique au trajet.
+
+### Tests automatiques et essai réel séparé
+
+Les nouveaux tests `test_routes.py` remplacent OSRM par `httpx2.MockTransport`
+et bloquent le vrai transport réseau. Les tests mobiles de trajet remplacent
+`fetch` et les ouvertures natives. Les anciens tests nearest/localisation injectent
+un résultat OSRM simulé. **Aucun test automatique ne contacte OSRM public.** Les
+anciens tests HTTP/PostGIS continuent à utiliser seulement leurs services locaux
+isolés ; ils ne prennent aucune position réelle sur un appareil.
+
+L'essai suivant est **manuel**, volontairement séparé et non exécuté par l'agent.
+Il envoie uniquement les coordonnées fictives de la démo au service public.
+Après démarrage de Docker Desktop, depuis la racine :
+
+```powershell
+$env:OSRM_BASE_URL = 'https://router.project-osrm.org'
+.\.venv\Scripts\python.exe -B tests/test_nearest.py --demo --demo-phone --duration 600 --api-host 0.0.0.0 --api-port 8001
+```
+
+Le lanceur configure `DATABASE_URL` pour sa base jetable, conserve les données
+personnelles et refuse un port occupé. Aucun seed habituel n'est nécessaire.
+Téléphone et PC sur réseau privé ; configurer `mobile/.env.local` avec
+`EXPO_PUBLIC_API_URL=http://<IP_LAN_DU_PC>:8001`, vérifier `/health`, puis depuis
+`mobile/` lancer `npm start -- --clear` et recharger Expo Go compatible SDK 58.
+
+1. Choisir **Utiliser la position de démo**, pour NEAREST DEMO 1, plutôt qu'envoyer
+   sa position réelle. Attendu : fiche immédiate, puis métriques/tracé routier
+   si le service répond, ou « Temps indisponible » et ligne à vol d'oiseau sinon.
+   Aucune distance ou durée chiffrée de route n'est promise à l'avance.
+2. Vérifier la distinction des distances, l'arrondi en minutes, « hors trafic »
+   et les attributions. Réessayer la carte doit garder le même trajet sans OSRM.
+3. Si le temps est indisponible, utiliser **Réessayer le trajet** : un seul nouvel
+   appel. Le bouton disparaît pendant la demande et après un succès, puis revient
+   avec « Temps indisponible » si le nouvel essai échoue. Si 429, il reste bloqué pendant `Retry-After`, sans relance à
+   l'expiration. Pour les scénarios de panne non reproductibles naturellement,
+   se référer aux simulations, sans les déclarer testés sur téléphone.
+4. Refaire une recherche pendant un calcul : aucun tracé tardif de l'ancienne
+   recherche ne doit se superposer. Appeler/Naviguer et le défilement restent
+   utilisables. Le numéro `0000000000` est fictif : ne pas lancer d'appel réel.
+
+Pour un contrôle manuel de l'API depuis un autre terminal, sans coordonnées dans
+l'URL, attendre au moins une seconde après une précédente demande :
+
+```powershell
+$routeBody = '{"origin":{"latitude":33.59,"longitude":-7.62},"destination":{"latitude":33.6,"longitude":-7.62}}'
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8001/api/routes/driving' -ContentType 'application/json' -Body $routeBody | Select-Object status,distance_m,duration_s
+```
+
+Cet appel réel est à lancer seulement par l'utilisateur. Ne pas le mettre dans
+une boucle ou une suite de tests. Finir avec Ctrl+C dans le lanceur, qui retire
+uniquement ses ressources ; la démo expire après dix minutes. Un essai avec la
+position réelle est un choix distinct : il transmet ces données au tiers public.
+
+Références : [contrat API détaillé](docs/api-contract.md),
+[politique de démo OSRM](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server),
+[opérateur : usage et conservation des logs](https://routing.openstreetmap.de/about.html),
+[API et ordre des coordonnées](https://project-osrm.org/docs/v26.6.1/http.html).
 
 ## API nearest — Slice C, étape a
 

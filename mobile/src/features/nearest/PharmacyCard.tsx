@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type { NearestPharmacy } from '../../api/types';
+import type { DrivingRoute, NearestPharmacy } from '../../api/types';
 import { createExternalActions } from './externalActions';
+import { formatDistance, formatMinutes } from './routeFormatting';
 
-export function PharmacyCard({ pharmacy }: { pharmacy: NearestPharmacy }) {
+export function PharmacyCard({ pharmacy, route }: { pharmacy: NearestPharmacy; route?: DrivingRoute | null }) {
   // A new result gets a new action state, including when the pharmacy ID is unchanged.
   const actions = useMemo(() => createExternalActions(pharmacy), [pharmacy]);
   const state = useSyncExternalStore(actions.subscribe, actions.getSnapshot, actions.getSnapshot);
@@ -20,9 +21,7 @@ export function PharmacyCard({ pharmacy }: { pharmacy: NearestPharmacy }) {
     });
     return () => { subscription.remove(); actions.releasePending(); };
   }, [actions]);
-  const distance = pharmacy.distance_m < 1000
-    ? `${Math.round(pharmacy.distance_m)} m`
-    : `${(pharmacy.distance_m / 1000).toFixed(2).replace('.', ',')} km`;
+  const distance = formatDistance(route?.distance_m ?? pharmacy.distance_m);
 
   return (
     <View style={styles.card}>
@@ -30,7 +29,11 @@ export function PharmacyCard({ pharmacy }: { pharmacy: NearestPharmacy }) {
       <Text accessibilityRole="header" style={styles.name}>{pharmacy.name}</Text>
       <View style={styles.distanceBlock}>
         <Text style={styles.distance}>{distance}</Text>
-        <Text style={styles.caption}>à vol d’oiseau</Text>
+        <Text style={styles.caption}>{route ? 'par la route · voiture' : 'à vol d’oiseau'}</Text>
+        {route ? <>
+          <Text style={styles.value}>Durée estimée : {formatMinutes(route.duration_s)} · hors trafic</Text>
+          <Text style={styles.caption}>{formatDistance(pharmacy.distance_m)} à vol d’oiseau</Text>
+        </> : null}
       </View>
       <View style={styles.details}>
         <Text style={styles.label}>Adresse</Text>

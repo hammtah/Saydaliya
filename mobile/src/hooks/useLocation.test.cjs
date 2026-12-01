@@ -20,7 +20,10 @@ test.after(() => {
 });
 
 const { createLocationService, LocationError, LOCATION_TIMEOUT_MS } = require('./useLocation.ts');
-const { createSearchSession, DEMO_POSITION } = require('../features/nearest/SearchProvider.tsx');
+const { createSearchSession: createSession, DEMO_POSITION } = require('../features/nearest/SearchProvider.tsx');
+// Keep all location/privacy scenarios isolated from the new route provider.
+const createSearchSession = (fetchNearest, locations) => createSession(fetchNearest, locations,
+  async () => ({ status: 'no_route', profile: 'driving', distance_m: null, duration_s: null, geometry: null }));
 const { ApiError } = require('../api/client.ts');
 const { createExternalActions } = require('../features/nearest/externalActions.ts');
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -377,6 +380,7 @@ test('Garde de confidentialité : aucun logger ni stockage persistant dans le fl
     'useLocation.ts', '../features/nearest/SearchProvider.tsx', '../api/client.ts',
     '../components/PharmacyMap.tsx', '../components/mapGeometry.ts',
     '../features/nearest/externalActions.ts', '../features/nearest/PharmacyCard.tsx',
+    '../features/nearest/RouteDetails.tsx', '../features/nearest/routeFormatting.ts',
   ];
   const forbiddenModules = /(?:async-storage|secure-store|file-system|react-native-fs|mmkv|(?:node:)?fs(?:\/|$))/i;
   const forbiddenStorage = new Set(['localStorage', 'sessionStorage', 'AsyncStorage', 'SecureStore', 'FileSystem', 'MMKV', 'indexedDB']);

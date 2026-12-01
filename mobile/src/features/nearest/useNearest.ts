@@ -7,5 +7,5 @@ export function useNearest() {
   if (!session) throw new Error('useNearest doit être utilisé dans SearchProvider.');
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   return { state, search: session.search, searchDemo: session.searchDemo,
-    retry: session.retry, openSettings: session.openSettings };
+    retry: session.retry, retryRoute: session.retryRoute, openSettings: session.openSettings };
 }

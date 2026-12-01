@@ -28,6 +28,17 @@ async function nativeOpenUrl(url: string): Promise<void> {
   await Linking.openURL(url);
 }
 
+export const ROUTE_ATTRIBUTION = {
+  osm: 'https://www.openstreetmap.org/copyright',
+  osrm: 'https://project-osrm.org/',
+  fix: 'https://www.openstreetmap.org/fixthemap',
+} as const;
+
+export async function openAttribution(kind: keyof typeof ROUTE_ATTRIBUTION, openUrl = nativeOpenUrl): Promise<boolean> {
+  try { await openUrl(ROUTE_ATTRIBUTION[kind]); return true; }
+  catch { return false; }
+}
+
 /** Per-result state. Injectable opener keeps tests independent of the device. */
 export function createExternalActions(destination: Destination, openUrl = nativeOpenUrl) {
   const phone = destination.phone?.trim() || null;

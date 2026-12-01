@@ -9,6 +9,7 @@ type Props = {
   pharmacy: Position | null;
   pharmacyName: string;
   source: 'current' | 'demo';
+  routeCoordinates?: readonly Position[];
 };
 type Maps = typeof import('react-native-maps');
 
@@ -20,11 +21,11 @@ class MapBoundary extends Component<{ children: ReactNode; onFailure(): void }, 
 }
 
 /** Shared, non-interactive preview. Knows neither nearest sessions nor confirmations. */
-export function PharmacyMap({ origin, pharmacy, pharmacyName, source }: Props) {
+export function PharmacyMap({ origin, pharmacy, pharmacyName, source, routeCoordinates }: Props) {
   const [width, setWidth] = useState(320);
-  const geometry = getMapGeometry(origin, pharmacy, width, 240);
+  const geometry = getMapGeometry(origin, pharmacy, width, 240, routeCoordinates);
   const controller = useMemo(() => createMapLoadController(),
-    [origin?.latitude, origin?.longitude, pharmacy?.latitude, pharmacy?.longitude, source, pharmacyName]);
+    [origin?.latitude, origin?.longitude, pharmacy?.latitude, pharmacy?.longitude, source, pharmacyName, routeCoordinates]);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [native, setNative] = useState<{ maps: Maps; attempt: number; controller: typeof controller } | null>(null);
 
@@ -47,7 +48,7 @@ export function PharmacyMap({ origin, pharmacy, pharmacyName, source }: Props) {
 
   return (
     <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.title}>Carte · à vol d’oiseau</Text>
+      <Text accessibilityRole="header" style={styles.title}>{routeCoordinates ? 'Carte · trajet en voiture' : 'Carte · à vol d’oiseau'}</Text>
       <Text style={[styles.legend, { color: userColor }]}>{userLabel}</Text>
       <Text style={styles.legend}>Pharmacie : {pharmacyName}</Text>
       {fallback ? (
@@ -67,8 +68,8 @@ export function PharmacyMap({ origin, pharmacy, pharmacyName, source }: Props) {
                 onMapReady={() => { if (Platform.OS === 'ios') controller.loaded(state.attempt); }}>
                 <module.Marker coordinate={geometry.origin} title={userLabel} pinColor={userColor} />
                 <module.Marker coordinate={geometry.pharmacy} title={pharmacyName} pinColor="#176b58" />
-                <module.Polyline coordinates={[geometry.origin, geometry.pharmacy]}
-                  strokeColor="#176b58" strokeWidth={3} geodesic />
+                <module.Polyline coordinates={geometry.line}
+                  strokeColor="#176b58" strokeWidth={3} geodesic={!routeCoordinates} />
               </module.default>
             </MapBoundary>
           ) : null}
@@ -89,7 +90,7 @@ export function PharmacyMap({ origin, pharmacy, pharmacyName, source }: Props) {
       {!fallback && state.status === 'ready' ? (
         <Text style={styles.caption}>Si le fond reste vide, utilisez « Réessayer la carte ». La fiche reste disponible.</Text>
       ) : null}
-      <Text style={styles.caption}>Liaison directe, sans itinéraire routier. Aperçu non interactif.</Text>
+      <Text style={styles.caption}>{routeCoordinates ? 'Tracé routier. Aperçu non interactif.' : 'Liaison directe, sans itinéraire routier. Aperçu non interactif.'}</Text>
     </View>
   );
 }

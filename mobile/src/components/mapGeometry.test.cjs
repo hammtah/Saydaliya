@@ -10,7 +10,7 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 ).outputText, filename);
 test.after(() => { if (oldLoader) require.extensions['.ts'] = oldLoader; else delete require.extensions['.ts']; });
 
-const { getMapGeometry, getPositionMarker, createMapLoadController, MAP_LOAD_TIMEOUT_MS } = require('./mapGeometry.ts');
+const { getMapGeometry, getPositionMarker, positionsFromGeoJson, createMapLoadController, MAP_LOAD_TIMEOUT_MS } = require('./mapGeometry.ts');
 const from = { latitude: 33.59, longitude: -7.62 };
 const to = { latitude: 33.6, longitude: -7.62 };
 const wrap = value => ((value + 540) % 360) - 180;
@@ -52,6 +52,22 @@ test('Points éloignés et tailles de conteneur : les deux restent dans les born
       const result = getMapGeometry(from, distant, width, height);
       contains(result, from); contains(result, distant);
     }
+  }
+});
+
+test('GeoJSON longitude,latitude : conversion et cadrage de tous les points du détour routier', () => {
+  const path = positionsFromGeoJson([[-7.62, 33.59], [-7.5, 33.7], [-7.62, 33.6]]);
+  assert.deepEqual(path[0], from);
+  const result = getMapGeometry(from, to, 320, 240, path);
+  path.forEach(point => contains(result, point));
+  assert.deepEqual(result.line, path);
+  assert.deepEqual(getMapGeometry(from, to).line, [from, to]); // A/c2 default preserved.
+});
+
+test('Tracé absent ou invalide : comportement c2 ou repli sans planter', () => {
+  assert.ok(getMapGeometry(from, to, 320, 240, undefined).ok);
+  for (const path of [[], [from], [from, { latitude: NaN, longitude: 0 }]]) {
+    assert.equal(getMapGeometry(from, to, 320, 240, path).ok, false);
   }
 });
 

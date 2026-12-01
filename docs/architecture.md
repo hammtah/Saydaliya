@@ -8,7 +8,7 @@ gérés par le Compose existant.
 ## Arborescence cible
 
 **E** : existant conservé. **Socle** : présent dans le socle commun.
-**Présent** : implémenté depuis le socle, dans les étapes a, b1, b2, c1 et c2 de la Slice C.
+**Présent** : implémenté depuis le socle, dans les étapes a, b1, b2, c1, c2 et c3 de la Slice C.
 **Prévu** : à créer seulement avec une fonctionnalité réelle ; ces fichiers et
 dossiers ne sont pas créés à l'avance. Les responsabilités désignent des slices,
 pas des personnes. « Commun, préparé par C » reste un module partagé.
@@ -45,7 +45,8 @@ Pharmacy-Garden/
 │       ├── pharmacies.py                 Prévu · A — liste et filtres
 │       ├── confirmations.py              Prévu · B — API et producteur confirmations
 │       ├── coverage.py                   Prévu · B — calcul de couverture
-│       └── nearest.py                    Présent · C — recherche des trois plus proches
+│       ├── nearest.py                    Présent · C — recherche des trois plus proches
+│       └── routes.py                     Présent · C — proxy OSRM, validation de zone et limiteur
 ├── mobile/
 │   ├── .env.example                      Socle · Commun — configuration publique d'exemple
 │   ├── package.json, package-lock.json   Socle · Commun — dépendances et verrouillage
@@ -79,6 +80,9 @@ Pharmacy-Garden/
 │       │       ├── PharmacyCard.tsx      Présent · C — présentation du premier résultat
 │       │       ├── LocationSummary.tsx   Présent · C — source et qualité de la position
 │       │       ├── nearest.test.cjs      Présent · C — tests Node du client et de la session
+│       │       ├── RouteDetails.tsx      Présent · C — état trajet, réessai explicite, attributions
+│       │       ├── routeFormatting.ts   Présent · C — distances et minutes, sans calcul de vitesse
+│       │       ├── route.test.cjs        Présent · C — appels trajet entièrement simulés
 │       │       ├── externalActions.ts   Présent · C — composeur et itinéraire externe ; partage prévu
 │       │       └── externalActions.test.cjs Présent · C — URL et ouvertures simulées, aucun appel réel
 │       ├── i18n.ts                       Prévu · Commun, préparé par C — langue et RTL
@@ -93,6 +97,7 @@ Pharmacy-Garden/
     ├── test_confirmations.py             Prévu · B — messages et traitement
     ├── test_coverage.py                  Prévu · B — couverture
     ├── test_nearest.py                   Présent · C — recherche, comparaison CLI et démo
+    ├── test_routes.py                    Présent · C — OSRM simulé, vrai transport interdit
     └── nearest_environment.py            Présent · C — PostGIS jetable et garde-fous dédiés
 ```
 
@@ -165,8 +170,9 @@ ouvertures de route et utilise `navigate`. Ne pas transporter
 les objets complets dans l'URL. Un signalement accepté par l'API peut encore être
 en attente de traitement Kafka : B et l'écran doivent distinguer ces états.
 
-La distance PostGIS est géographique, pas une distance routière. Ne pas inventer
-de temps de trajet : un éventuel calcul routier se décide séparément.
+La distance PostGIS est géographique, pas une distance routière. c3 demande
+séparément distance, durée et géométrie à OSRM, sans calcul de temps depuis une
+vitesse supposée. Les valeurs nearest et son classement ne changent pas.
 L'étape c1 délègue l'itinéraire à l'URL HTTPS universelle Google Maps, sans clé
 ni origine transmise. `externalActions.ts` construit les liens (destination
 latitude,longitude encodée), ouvre le composeur avec `tel:` et gère les échecs.
@@ -179,13 +185,44 @@ permission d'appel direct ou nouvelle dépendance n'est requise.
 `result.tsx` assemble la fiche et le composant partagé `PharmacyMap.tsx`.
 La carte reçoit des positions/libellés par props, sans importer `nearest/` ou
 demander une localisation. A peut la réutiliser avec une pharmacie sélectionnée.
-Repères et légende distinguent réel et démo ; la liaison est à vol d'oiseau.
+Repères et légende distinguent réel et démo. Sans prop `routeCoordinates`, la
+liaison à vol d'oiseau et les props c2 restent compatibles avec A. c3 fournit
+facultativement les points d'un tracé routier validé ; le cadrage inclut tous
+ces points, avec conversion GeoJSON longitude/latitude vers latitude/longitude.
 L'aperçu non interactif laisse défiler la fiche. La géométrie valide les données
 et cadre les deux points ; valeurs absentes/invalides, points identiques ou
 limites polaires affichent un repli. Son cycle de chargement est indépendant :
 délai, erreur et Réessayer ne relancent ni recherche ni GPS. Les événements d'un
 ancien essai sont ignorés. Le README explique la limite du signal de chargement
 Apple Maps. Le bouton Naviguer ne transmet toujours que la destination pharmacie.
+
+Le mobile appelle notre POST `/api/routes/driving`, jamais le service OSRM
+directement. Le backend ne relit pas la base pour le trajet et ne le calcule
+jamais dans nearest : la fiche reste indépendante. `SearchProvider` déclenche
+une seule demande automatique pour la première pharmacie, puis seulement au
+clic Réessayer le trajet. Le verrou de demande empêche les réessais simultanés ;
+le bouton est proposé uniquement si le trajet est indisponible, remplacé par un
+indicateur pendant la demande et absent après un succès. Annulation et version
+de demande écartent les réponses tardives ; résultat et géométrie sont effacés à la nouvelle recherche
+ou fermeture de session. Réessayer la carte ne redemande pas le trajet.
+
+Le backend utilise `httpx2` déjà présent, avec délai total 3 s, User-Agent du
+projet, validation du rectangle technique 20..37 / −18..0 et séparation ≤100 km
+à vol d'oiseau. Les champs, erreurs et limites sont dans `api-contract.md`.
+Le limiteur est partagé **par processus** : mode public limité à une API commune
+et un worker, 1 départ/s, une demande en cours, pas de file ni relance automatique.
+Un déploiement multi-instance nécessite une coordination différente, à décider
+en équipe. `OSRM_BASE_URL` est une variable backend ; aucune clé n'est nécessaire.
+Le mobile attend au plus 5 s et respecte `Retry-After` sans appel automatique.
+
+Le POST trajet ne met aucune position dans son URL, ses erreurs ou nos logs,
+et renvoie `Cache-Control: no-store`. Les données sont uniquement en mémoire,
+sans cache persistant. Le GET nearest historique reste inchangé par décision
+explicite. **Le serveur public OSRM reçoit les positions et garde ses logs** :
+cette conservation tierce est documentée et annoncée dans l'app. Attributions
+OpenStreetMap/OSRM et lien Corriger la carte restent lisibles et sans positions.
+Les nouveaux tests utilisent un transport OSRM simulé, avec interdiction réseau,
+et les anciens tests mobiles simulent aussi le nouveau calcul automatique.
 
 ## Fichiers partagés et pull requests
 
@@ -215,7 +252,8 @@ Discuter le changement avec l'équipe et mettre à jour ce document dans la mêm
 pull request. Le backend contient `/health` et l'API nearest (étape a de C).
 Le mobile appelle nearest et affiche une première fiche à position actuelle
 ou de démo explicite, avec des états de localisation, chargement, résultat vide
-et erreurs distinctes. c1 ajoute Appeler et Naviguer ; c2 ajoute la carte du résultat.
+et erreurs distinctes. c1 ajoute Appeler et Naviguer ; c2 ajoute la carte du résultat ;
+c3 ajoute le trajet voiture OSRM indépendant et son repli à vol d'oiseau.
 Carte d'accueil, partage, confirmation, filtre mobile, traduction et thème sombre
 restent prévus pour la suite.
 Les fichiers communs concernés par b2 sont le hook `useLocation` et son test,
@@ -239,3 +277,6 @@ avec Expo. Le test de confidentialité est adapté explicitement à `origin`
 temporaire ; les interdictions de stockage/log/navigation avec la position
 utilisateur restent vérifiées. La clé et la configuration d'un futur build
 Android sont uniquement documentées, sans modification d'`app.config.ts`.
+Les fichiers partagés concernés par c3 sont `main.py`, `config.py`, le client et
+les types API, la carte et sa géométrie, les documents et le commentaire de
+`requirements.txt`. Aucun paquet/version supplémentaire, SQL ou Docker modifié.

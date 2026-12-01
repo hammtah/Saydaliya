@@ -1,7 +1,7 @@
 import { createContext, useEffect, useRef, type ReactNode } from 'react';
 
-import { asApiError, getNearest, type ApiError } from '../../api/client';
-import type { NearestPharmacy, Position } from '../../api/types';
+import { ApiError, asApiError, getDrivingRoute, getNearest } from '../../api/client';
+import type { DrivingRoute, NearestPharmacy, Position } from '../../api/types';
 import { createLocationService, LocationError, useLocation } from '../../hooks/useLocation';
 
 // Used only after an explicit choice of demonstration mode.
@@ -11,11 +11,20 @@ export type SearchLocation =
   | { source: 'current'; accuracy_m: number | null; approximate: boolean }
   | { source: 'demo'; position: Position; accuracy_m: null; approximate: false };
 
+export type RouteState = {
+  status: 'idle' | 'loading' | 'ready' | 'unavailable';
+  data: DrivingRoute | null;
+  retryAt: number | null;
+  reason: 'no_route' | 'rate_limited' | 'unavailable' | null;
+};
+const emptyRoute = (): RouteState => ({ status: 'idle', data: null, retryAt: null, reason: null });
+
 type SearchBase = {
   results: NearestPharmacy[];
   source: 'current' | 'demo';
   location: SearchLocation | null;
   origin: Position | null;
+  route: RouteState;
   settingsOpening: boolean;
   settingsError: string | null;
 };
@@ -26,13 +35,16 @@ export type SearchState = SearchBase & (
 );
 
 /** Small in-memory session, independent of navigation and native components. */
-export function createSearchSession(fetchNearest = getNearest, locations = createLocationService()) {
+export function createSearchSession(fetchNearest = getNearest, locations = createLocationService(),
+  fetchRoute = getDrivingRoute, now = Date.now) {
   const base = (source: 'current' | 'demo', location: SearchLocation | null = null): SearchBase => ({
-    results: [], source, location, origin: null, settingsOpening: false, settingsError: null,
+    results: [], source, location, origin: null, route: emptyRoute(), settingsOpening: false, settingsError: null,
   });
   const demoLocation = (): SearchLocation => ({ source: 'demo', position: DEMO_POSITION, accuracy_m: null, approximate: false });
   let state: SearchState = { ...base('current'), status: 'idle' };
   let pending: AbortController | null = null;
+  let routePending: AbortController | null = null;
+  let routeVersion = 0;
   let settingsPending = false;
   let settingsVersion = 0;
   const listeners = new Set<() => void>();
@@ -41,8 +53,38 @@ export function createSearchSession(fetchNearest = getNearest, locations = creat
     listeners.forEach((listener) => listener());
   };
 
+  function requestRoute(): boolean {
+    if (state.status !== 'success' || !state.origin || routePending || (state.route.retryAt ?? 0) > now()) return false;
+    const origin = state.origin, pharmacy = state.results[0];
+    if (!pharmacy) return false;
+    const controller = new AbortController(), version = ++routeVersion;
+    routePending = controller;
+    publish({ ...state, route: { ...emptyRoute(), status: 'loading' } });
+    void (async () => {
+      try {
+        const result = await fetchRoute(origin, { latitude: pharmacy.latitude, longitude: pharmacy.longitude }, controller.signal);
+        if (routePending !== controller || routeVersion !== version) return;
+        routePending = null;
+        publish({ ...state, route: result.status === 'ok'
+          ? { ...emptyRoute(), status: 'ready', data: result }
+          : { ...emptyRoute(), status: 'unavailable', reason: 'no_route' } });
+      } catch (error) {
+        if (routePending !== controller || routeVersion !== version) return;
+        routePending = null;
+        const limited = error instanceof ApiError && error.code === 'rate_limited';
+        publish({ ...state, route: { ...emptyRoute(), status: 'unavailable',
+          reason: limited ? 'rate_limited' : 'unavailable',
+          retryAt: limited ? now() + Math.max(1, error.retryAfterSeconds ?? 1) * 1000 : null } });
+      }
+    })();
+    return true;
+  }
+
   function start(source: 'current' | 'demo'): boolean {
     if (pending || settingsPending) return false;
+    routeVersion++;
+    routePending?.abort();
+    routePending = null;
     const controller = new AbortController();
     pending = controller;
     let location: SearchLocation | null = source === 'demo' ? demoLocation() : null;
@@ -70,6 +112,8 @@ export function createSearchSession(fetchNearest = getNearest, locations = creat
         const results = rows.slice(0, 3);
         publish({ ...base(source, location), status: results.length ? 'success' : 'empty', results,
           origin: results.length ? { latitude: position.latitude, longitude: position.longitude } : null });
+        // Exactly one automatic route for the displayed pharmacy; never await it to show the search.
+        if (results.length) requestRoute();
       } catch (error) {
         if (pending !== controller) return;
         pending = null;
@@ -89,6 +133,7 @@ export function createSearchSession(fetchNearest = getNearest, locations = creat
     search: () => start('current'),
     searchDemo: () => start('demo'),
     retry: () => start(state.source),
+    retryRoute: () => state.route.status === 'unavailable' && requestRoute(),
     async openSettings(): Promise<boolean> {
       if (pending || settingsPending || state.status !== 'error' || state.error.code !== 'permission_blocked') return false;
       settingsPending = true;
@@ -105,6 +150,9 @@ export function createSearchSession(fetchNearest = getNearest, locations = creat
     dispose() {
       pending?.abort();
       pending = null;
+      routeVersion++;
+      routePending?.abort();
+      routePending = null;
       settingsVersion += 1;
       settingsPending = false;
       state = { ...base('current'), status: 'idle' };

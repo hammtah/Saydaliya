@@ -3,6 +3,17 @@ export type HealthResponse = { status: 'ok' };
 
 export type Position = Readonly<{ latitude: number; longitude: number }>;
 
+export type DrivingRoute = {
+  status: 'ok';
+  profile: 'driving';
+  distance_m: number;
+  duration_s: number;
+  geometry: { type: 'LineString'; coordinates: [number, number][] };
+};
+export type RouteResponse = DrivingRoute | {
+  status: 'no_route'; profile: 'driving'; distance_m: null; duration_s: null; geometry: null;
+};
+
 export type NearestPharmacy = {
   id: number;
   name: string;
