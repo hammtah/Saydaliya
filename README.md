@@ -2,9 +2,10 @@
 
 Une API FastAPI et une application mobile React Native, Expo et TypeScript pour
 les trois slices. L'API propose `GET /health` et la recherche nearest de la
-Slice C. Le mobile b2 recherche depuis la position actuelle, demandée au clic,
+Slice C. Le mobile recherche depuis la position actuelle, demandée au clic,
 ou depuis une position de démo choisie explicitement. Il affiche la première
-pharmacie et conserve jusqu'à trois résultats en mémoire.
+pharmacie et conserve jusqu'à trois résultats en mémoire. L'étape c1 ajoute
+l'ouverture du composeur et d'un itinéraire externe Google Maps.
 Le contrôle `/health` ne vérifie ni PostgreSQL ni Kafka et ne nécessite pas Docker.
 
 **Avant de contribuer, lire [l'architecture commune](docs/architecture.md)**,
@@ -123,8 +124,8 @@ Depuis `mobile/` :
 npm run typecheck
 npm run check:expo
 npx expo-doctor
-node --test src/features/nearest/nearest.test.cjs src/hooks/useLocation.test.cjs
-npx expo export --platform android --output-dir .expo/b2-android --max-workers 2
+node --test src/features/nearest/nearest.test.cjs src/hooks/useLocation.test.cjs src/features/nearest/externalActions.test.cjs
+npx expo export --platform android --output-dir .expo/c1-android --max-workers 2
 ```
 
 `npm run check:expo` vérifie les versions attendues par le SDK, sans les corriger.
@@ -279,6 +280,79 @@ Références : [variables Expo et rechargement](https://docs.expo.dev/guides/env
 [navigation Expo Router](https://docs.expo.dev/router/basics/navigation/),
 [localisation Expo](https://docs.expo.dev/versions/latest/sdk/location/),
 [manifeste officiel Expo Go](https://github.com/expo/expo/blob/main/template-files/android/AndroidManifest.xml).
+
+## Mobile c1 — Appeler et Naviguer
+
+La fiche propose deux actions, définies dans
+`mobile/src/features/nearest/externalActions.ts`. Aucune nouvelle dépendance ni
+permission d'appel direct n'est ajoutée.
+
+- **Appeler** ouvre `tel:<numéro>` dans le composeur ; l'application ne lance
+  aucun appel automatiquement. Numéro absent, vide ou composé d'espaces : bouton
+  désactivé. Les séparateurs usuels sont retirés du lien ; une valeur contenant
+  un autre schéma, une commande USSD ou des paramètres est refusée.
+- **Naviguer** ouvre
+  `https://www.google.com/maps/dir/?api=1&destination=<latitude>%2C<longitude>`.
+  L'ordre est **latitude,longitude** ; la virgule est encodée avec
+  `URLSearchParams`. Seules les coordonnées de la pharmacie sont transmises,
+  sans origine, clé API, temps de trajet ou mode de déplacement imposé. Le lien
+  ouvre Google Maps ou son site dans le navigateur selon l'appareil. L'application
+  affiche seulement la distance à vol d'oiseau, sans calcul routier intégré.
+- Une ouverture refusée affiche un message fixe, puis le numéro ou le lien
+  complet dans un texte sélectionnable. Appuyer longuement pour copier. Un nouvel
+  essai efface ce message ; un nouveau résultat a son propre état d'actions.
+  Les doubles appuis sont bloqués pendant l'ouverture. Les boutons sont libérés
+  au succès, à l'échec ou au retour dans l'application ; une réponse tardive de
+  l'ancienne ouverture ne bloque pas la suivante.
+
+### Essai c1 sur téléphone, sans écrire dans sa base
+
+Après avoir démarré Docker Desktop, depuis la racine :
+
+```powershell
+# Option explicite : numéro fictif seulement sur la première pharmacie de démo.
+.\.venv\Scripts\python.exe -B tests/test_nearest.py --demo --demo-phone --duration 600 --api-host 0.0.0.0 --api-port 8001
+```
+
+`--demo-phone` ne fonctionne qu'avec `--demo`. Le lanceur vérifie son projet
+protégé et l'identité de sa base jetable avant toute écriture : **NEAREST DEMO 1**
+reçoit `0000000000`, les trois autres sont sans téléphone. Les gardes et les
+coordonnées ne changent pas. Depuis la position de démo, cette pharmacie reste
+le premier résultat, à environ 1,11 km. Sans l'option, le comportement historique
+est conservé : première pharmacie sans téléphone, numéros fictifs sur 2 et 4.
+Les cas de test existants et les données personnelles ne sont pas modifiés.
+
+1. Garder le terminal ouvert. Si 8001 est occupé, choisir un port libre ; aucun
+   processus existant ne sera arrêté. Dans `mobile/.env.local`, définir
+   `EXPO_PUBLIC_API_URL=http://<IP_LAN_DU_PC>:8001`, puis ouvrir `/health` depuis
+   le navigateur du téléphone sur le même réseau privé. HTTP local non chiffré ;
+   le lanceur garde les logs d'accès désactivés.
+2. Depuis `mobile/`, lancer `npm start -- --clear` (arrêter son ancien Metro avec
+   Ctrl+C si nécessaire), recharger Expo Go compatible SDK 58, puis choisir
+   **Utiliser la position de démo**, pas le bouton de position actuelle.
+3. Attendu : **NEAREST DEMO 1**, `0000000000` signalé comme fictif, Appeler actif.
+   Appuyer sur Appeler, vérifier seulement l'ouverture du composeur, puis revenir
+   à l'application. **Ne jamais appuyer sur le bouton qui lance l'appel.**
+   Répéter pour vérifier que l'action reste disponible après le retour.
+4. Appuyer sur Naviguer : vérifier la destination **33.6,-7.62**. Selon le système,
+   Maps ou le navigateur affiche l'itinéraire. Revenir et réessayer. En absence de
+   Maps, le lien HTTPS peut utiliser le navigateur ; si aucun gestionnaire ne
+   l'ouvre, le lien doit rester sélectionnable dans la fiche.
+5. Pour le téléphone absent : arrêter uniquement ce lanceur avec Ctrl+C, attendre
+   son nettoyage, puis relancer **la même commande sans `--demo-phone`**. Refaire
+   une recherche de démo : téléphone « non disponible », Appeler désactivé,
+   Naviguer actif. Une ancienne erreur ne doit pas rester sur la nouvelle fiche.
+6. Les erreurs d'ouverture et réponses tardives sont couvertes par un ouvreur
+   simulé dans les tests Node, sans ouverture native ni appel réel. Leur rendu,
+   la sélection du texte et les retours Android/iOS restent à observer sur le
+   téléphone ; il n'est pas garanti de provoquer un échec naturel sur tout appareil.
+
+La démo expire après dix minutes et retire uniquement ses propres ressources.
+Les fichiers SQL, le Compose et la base habituelle ne participent pas à cet essai.
+Un bundle Android n'est pas un APK et ne valide pas les applications externes.
+
+Références : [Linking React Native](https://reactnative.dev/docs/linking),
+[URL Google Maps universelle, sans clé API](https://developers.google.com/maps/documentation/urls/get-started).
 
 ## API nearest — Slice C, étape a
 
