@@ -10,7 +10,9 @@ Running it twice is safe: rows are matched on osm_id and updated, not duplicated
 """
 
 import argparse
+from collections import Counter
 import json
+import math
 import os
 import sys
 import urllib.parse
@@ -109,6 +111,99 @@ def parse_all(payload):
     return rows, skipped
 
 
+def parse_demo(payload, bbox, contains=None):
+    """Strict, offline demo parsing. Never fabricate a name, address or phone.
+
+    The legacy parser and CLI keep their existing behaviour. `contains` is an
+    optional verified commune polygon predicate; bbox order is south,west,north,east.
+    """
+    if (len(bbox) != 4 or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                and math.isfinite(v) for v in bbox)
+            or not -90 <= bbox[0] < bbox[2] <= 90 or not -180 <= bbox[1] < bbox[3] <= 180):
+        raise ValueError("Invalid bounding box")
+    elements = payload.get("elements") if isinstance(payload, dict) else None
+    if not isinstance(elements, list):
+        raise ValueError("Expected OSM elements list")
+    counts = Counter({key: 0 for key in ("elements", "invalid", "not_pharmacy", "invalid_position", "outside",
+                      "excluded_no_name", "duplicate_osm_id", "possible_duplicates_excluded", "accepted",
+                      "missing_address", "missing_phone")})
+    by_id = {}
+    def text(tags, key):
+        value = tags.get(key)
+        return value.strip() if isinstance(value, str) else ""
+    for element in elements:
+        counts["elements"] += 1
+        if not isinstance(element, dict) or not isinstance(element.get("tags"), dict):
+            counts["invalid"] += 1
+            continue
+        tags = element["tags"]
+        if tags.get("amenity") != "pharmacy":
+            counts["not_pharmacy"] += 1
+            continue
+        kind, id_ = element.get("type"), element.get("id")
+        if kind not in ("node", "way", "relation") or not isinstance(id_, int) or isinstance(id_, bool) or id_ <= 0:
+            counts["invalid"] += 1
+            continue
+        point = element if kind == "node" else element.get("center", {})
+        if not isinstance(point, dict):
+            point = {}
+        lat, lon = point.get("lat"), point.get("lon")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (lat, lon)):
+            counts["invalid_position"] += 1
+            continue
+        if not (bbox[0] <= lat <= bbox[2] and bbox[1] <= lon <= bbox[3]):
+            counts["outside"] += 1
+            continue
+        if contains is not None and not contains(lon, lat):
+            counts["outside"] += 1
+            continue
+        name = next((text(tags, k) for k in ("name", "name:fr", "name:ar", "name:en") if text(tags, k)), "")
+        if not name:
+            counts["excluded_no_name"] += 1
+            continue
+        street = " ".join(filter(None, (text(tags, "addr:housenumber"), text(tags, "addr:street"))))
+        address = text(tags, "addr:full") or ", ".join(filter(None, (
+            street, text(tags, "addr:suburb") or text(tags, "addr:neighbourhood"), text(tags, "addr:city"))))
+        row = {"osm_id": f"{kind}/{id_}", "name": name, "address": address,
+               "phone": text(tags, "phone") or text(tags, "contact:phone") or None,
+               "lat": lat, "lon": lon}
+        if row["osm_id"] in by_id:
+            if by_id[row["osm_id"]] != row:
+                raise ValueError("Conflicting copies of the same OSM object; import refused")
+            counts["duplicate_osm_id"] += 1
+        else:
+            by_id[row["osm_id"]] = row
+    # Conservative candidates, not a claim that all physical duplicates can be found.
+    groups = {}
+    for row in by_id.values():
+        key = (row["name"].casefold(), round(row["lat"], 4), round(row["lon"], 4))
+        groups.setdefault(key, []).append(row["osm_id"])
+    ambiguous = {id_ for ids in groups.values() if len(ids) > 1 for id_ in ids}
+    counts["possible_duplicates_excluded"] = len(ambiguous)
+    rows = sorted((r for id_, r in by_id.items() if id_ not in ambiguous), key=lambda r: r["osm_id"])
+    counts["accepted"] = len(rows)
+    counts["missing_address"] = sum(not r["address"] for r in rows)
+    counts["missing_phone"] = sum(r["phone"] is None for r in rows)
+    return rows, dict(counts)
+
+
+def save_demo(rows, conn):
+    """Caller supplies its guarded demo connection. Frozen snapshot, no implicit DSN."""
+    existing = conn.execute("SELECT osm_id,name,address,phone,ST_Y(geom::geometry),ST_X(geom::geometry) "
+                            "FROM pharmacies ORDER BY osm_id").fetchall()
+    wanted = sorted((r["osm_id"], r["name"], r["address"], r["phone"], r["lat"], r["lon"]) for r in rows)
+    if existing:
+        if existing != wanted:
+            raise ValueError("Demo snapshot differs: remove/recreate the dedicated demo before changing its population")
+        return 0
+    if conn.execute("SELECT EXISTS(SELECT 1 FROM duty_rota) OR EXISTS(SELECT 1 FROM confirmations)").fetchone()[0]:
+        raise ValueError("Demo was not empty")
+    with conn.transaction():
+        for row in rows:
+            conn.execute(UPSERT_SQL, row)
+    return len(rows)
+
+
 # --- Step 3: write to the database -------------------------------------------
 
 # ST_MakePoint takes (LONGITUDE, latitude): x first, then y. Easy to get backwards!
@@ -152,7 +247,17 @@ def main():
     parser.add_argument("--file", help="read this saved Overpass JSON instead of downloading")
     parser.add_argument("--save-raw", metavar="PATH", help="also save the raw download to this file")
     parser.add_argument("--dry-run", action="store_true", help="parse and report, do not touch the database")
+    parser.add_argument("--demo-preview", action="store_true", help="strict offline report only; --file required")
+    parser.add_argument("--bbox", type=float, nargs=4, default=BBOX, metavar=("S", "W", "N", "E"))
     args = parser.parse_args()
+
+    if args.demo_preview:
+        if not args.file or args.save_raw:
+            parser.error("--demo-preview requires --file and never downloads or writes")
+        with open(args.file, encoding="utf-8") as stream:
+            _, counts = parse_demo(json.load(stream), args.bbox)
+        print(json.dumps(counts, ensure_ascii=False, indent=2))
+        return
 
     if args.file:
         with open(args.file, encoding="utf-8") as f:

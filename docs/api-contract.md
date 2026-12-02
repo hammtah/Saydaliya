@@ -65,3 +65,13 @@ Le délai total peut aussi dépendre de la résolution DNS et du réseau.
 
 Valider une évolution de ce contrat en équipe, et mettre à jour ce document
 dans la même pull request que les endpoints/types concernés.
+
+## Démonstration OSM : provenance encore à décider
+
+Le lot de données décrit dans [demo-realistic.md](demo-realistic.md) ne modifie
+aucun endpoint ni champ HTTP existant. Ses gardes sont simulées ; l'API actuelle
+ne les identifie pas encore dans sa réponse. Ne pas les présenter comme des
+gardes vérifiées. Le futur choix oppose un réglage serveur de démo globale
+(recommandé pour cette base dédiée) à une provenance dérivée en base par une
+nouvelle migration. Le format HTTP, les tests et l'indication mobile seront
+validés ensemble dans une étape ultérieure ; aucun champ anticipé ici.
