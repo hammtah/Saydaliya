@@ -267,13 +267,32 @@ class IntegrationTests(unittest.TestCase):
         print(f"Distance example: API sphere={sphere:.6f} m; CLI unchanged spheroid={spheroid:.6f} m.", flush=True)
 
 
-def demo(environment, duration, host="127.0.0.1", port=None):
+def enable_demo_phone(environment):
+    """Explicit option, restricted to this runner's four disposable fixtures."""
+    require_test_project(environment.project)
+    environment.assert_owned()
+    info = environment.conn.info
+    if info.dbname != "nearest_test" or info.host != "127.0.0.1" or info.port != environment.port:
+        raise RuntimeError("REFUSED: demo phone requires the owned test database")
+    with environment.conn.transaction():
+        fixtures = environment.conn.execute("SELECT id,name FROM pharmacies ORDER BY id").fetchall()
+        if fixtures != [(id_, f"NEAREST DEMO {id_}") for id_ in range(1, 5)]:
+            raise RuntimeError("REFUSED: unexpected demo pharmacies")
+        # Only one fictitious number in this opt-in mode; never run on the developer DB.
+        environment.conn.execute("""UPDATE pharmacies SET phone = CASE WHEN id=1 THEN %s ELSE NULL END
+            WHERE id IN (1,2,3,4)""", ("0000000000",))
+    print("DEMO PHONE: only NEAREST DEMO 1 has fictitious 0000000000. Do not place a call.", flush=True)
+
+
+def demo(environment, duration, host="127.0.0.1", port=None, demo_phone=False):
     with socket.socket() as sock:
         try:
             sock.bind((host, 0 if port is None else port))
         except OSError:
             raise RuntimeError("Demo API port unavailable; no existing process was stopped.") from None
         port = sock.getsockname()[1]
+    if demo_phone:
+        enable_demo_phone(environment)
     env = {**environment.env, "DATABASE_URL": environment.url, "PYTHONUNBUFFERED": "1"}
     with tempfile.TemporaryFile(mode="w+t") as log:
         kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
@@ -304,6 +323,8 @@ def demo(environment, duration, host="127.0.0.1", port=None):
                 print(f"Filter {filter_name}: expected IDs {([1,2,3] if filter_name == 'open' else [1,4])}; actual IDs {[r['id'] for r in rows]}", flush=True)
                 if [r["id"] for r in rows] != ([1, 2, 3] if filter_name == "open" else [1, 4]):
                     raise RuntimeError("Unexpected demo response")
+                if demo_phone and (rows[0]["phone"] != "0000000000" or any(r["phone"] is not None for r in rows[1:])):
+                    raise RuntimeError("Unexpected opt-in demo phone response")
             print(f"Demo available for {duration} seconds; Ctrl+C also cleans up ONLY this test project.", flush=True)
             time.sleep(duration)
         finally:
@@ -321,6 +342,8 @@ def main():
     parser.add_argument("--project", default="pharmacy-nearest-test-" + uuid.uuid4().hex[:12])
     parser.add_argument("--unit-only", action="store_true")
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--demo-phone", action="store_true",
+                        help="Only with --demo: fictitious 0000000000 on the first result; never place a call")
     parser.add_argument("--duration", type=int, default=60)
     parser.add_argument("--api-host", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
     parser.add_argument("--api-port", type=int)
@@ -328,6 +351,8 @@ def main():
     require_test_project(args.project)
     if not 1 <= args.duration <= 600 or (args.demo and args.unit_only):
         parser.error("duration must be 1..600; demo and unit-only are exclusive")
+    if args.demo_phone and not args.demo:
+        parser.error("demo-phone is reserved for --demo")
     if args.api_port is not None and not 1 <= args.api_port <= 65535:
         parser.error("api-port must be 1..65535")
     if not args.demo and (args.api_host != "127.0.0.1" or args.api_port is not None):
@@ -344,7 +369,7 @@ def main():
     try:
         environment.start()
         if args.demo:
-            demo(environment, args.duration, args.api_host, args.api_port)
+            demo(environment, args.duration, args.api_host, args.api_port, args.demo_phone)
         else:
             IntegrationTests.environment = environment
             result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(IntegrationTests))

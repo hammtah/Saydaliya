@@ -18,7 +18,10 @@ for (const extension of ['.ts', '.tsx']) {
 }
 
 const { ApiError, getNearest, getHealth, REQUEST_TIMEOUT_MS } = require('../../api/client.ts');
-const { createSearchSession, DEMO_POSITION } = require('./SearchProvider.tsx');
+const { createSearchSession: createSession, DEMO_POSITION } = require('./SearchProvider.tsx');
+// The existing search tests never contact OSRM, including after a successful search.
+const createSearchSession = (fetchNearest, locations) => createSession(fetchNearest, locations,
+  async () => ({ status: 'no_route', profile: 'driving', distance_m: null, duration_s: null, geometry: null }));
 const originalUrl = process.env.EXPO_PUBLIC_API_URL;
 
 test.afterEach(() => {

@@ -1,6 +1,7 @@
-import type { HealthResponse, NearestPharmacy, Position } from './types';
+import type { HealthResponse, NearestPharmacy, Position, RouteResponse } from './types';
 
 export const REQUEST_TIMEOUT_MS = 8000;
+export const ROUTE_TIMEOUT_MS = 5000;
 
 const ERROR_MESSAGES = {
   missing_url: "L’adresse du serveur n’est pas configurée. Configurez-la avant de réessayer.",
@@ -11,12 +12,14 @@ const ERROR_MESSAGES = {
   http: "La recherche n’a pas pu aboutir. Réessayez.",
   invalid_response: "La réponse du serveur est inattendue. Vérifiez que l’API est à jour.",
   cancelled: 'La recherche a été interrompue.',
+  rate_limited: 'Trop de demandes. Patientez avant de réessayer.',
+  route_timeout: 'Le service de trajet n’a pas répondu dans les 5 secondes.',
 } as const;
 
 export type ApiErrorCode = keyof typeof ERROR_MESSAGES;
 
 export class ApiError extends Error {
-  constructor(public readonly code: ApiErrorCode, public readonly status?: number) {
+  constructor(public readonly code: ApiErrorCode, public readonly status?: number, public readonly retryAfterSeconds?: number) {
     super(ERROR_MESSAGES[code]);
     this.name = 'ApiError';
   }
@@ -45,7 +48,17 @@ function apiBaseUrl(): string {
   return baseUrl;
 }
 
-async function requestJson(path: string, signal?: AbortSignal): Promise<unknown> {
+export function parseRetryAfter(value: string | null, now = Date.now()): number {
+  if (value && /^\d+$/.test(value.trim())) {
+    const seconds = Number(value);
+    if (Number.isSafeInteger(seconds)) return Math.max(1, seconds);
+  }
+  const date = value && /^[A-Z][a-z]{2}, /.test(value.trim()) ? Date.parse(value) : NaN;
+  return Number.isFinite(date) ? Math.max(1, Math.ceil((date - now) / 1000)) : 1;
+}
+
+async function requestJson(path: string, signal?: AbortSignal,
+  options?: { body: unknown; timeout: number }): Promise<unknown> {
   const baseUrl = apiBaseUrl();
   if (signal?.aborted) throw new ApiError('cancelled');
   const controller = new AbortController();
@@ -55,19 +68,22 @@ async function requestJson(path: string, signal?: AbortSignal): Promise<unknown>
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  }, options?.timeout ?? REQUEST_TIMEOUT_MS);
   try {
     const response = await fetch(`${baseUrl}${path}`, {
-      method: 'GET', headers: { Accept: 'application/json' }, signal: controller.signal,
+      method: options ? 'POST' : 'GET',
+      headers: options ? { Accept: 'application/json', 'Content-Type': 'application/json' } : { Accept: 'application/json' },
+      ...(options ? { body: JSON.stringify(options.body), cache: 'no-store' as const } : {}), signal: controller.signal,
     });
     if (!response.ok) {
+      if (response.status === 429) throw new ApiError('rate_limited', 429, parseRetryAfter(response.headers.get('Retry-After')));
       throw new ApiError(response.status === 503 ? 'unavailable' : 'http', response.status);
     }
     return await response.json();
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (signal?.aborted) throw new ApiError('cancelled');
-    if (timedOut) throw new ApiError('timeout');
+    if (timedOut) throw new ApiError(options ? 'route_timeout' : 'timeout');
     if (error instanceof SyntaxError) throw new ApiError('invalid_response');
     throw new ApiError('network');
   } finally {
@@ -105,4 +121,28 @@ export async function getNearest(position: Position, signal?: AbortSignal): Prom
   const body = await requestJson(`/api/pharmacies/nearest?${query.toString()}`, signal);
   if (!Array.isArray(body) || !body.every(isPharmacy)) throw new ApiError('invalid_response');
   return body.slice(0, 3);
+}
+
+export async function getDrivingRoute(origin: Position, destination: Position, signal?: AbortSignal): Promise<RouteResponse> {
+  const value = await requestJson('/api/routes/driving', signal, {
+    body: { origin: { latitude: origin.latitude, longitude: origin.longitude },
+      destination: { latitude: destination.latitude, longitude: destination.longitude } }, timeout: ROUTE_TIMEOUT_MS,
+  });
+  if (!value || typeof value !== 'object') throw new ApiError('invalid_response');
+  const row = value as Record<string, unknown>;
+  if (row.profile !== 'driving') throw new ApiError('invalid_response');
+  if (row.status === 'no_route' && row.distance_m === null && row.duration_s === null && row.geometry === null) {
+    return value as RouteResponse;
+  }
+  const geometry = row.geometry as Record<string, unknown> | null;
+  if (row.status !== 'ok' || typeof row.distance_m !== 'number' || !Number.isFinite(row.distance_m) || row.distance_m < 0
+    || typeof row.duration_s !== 'number' || !Number.isFinite(row.duration_s) || row.duration_s < 0
+    || !geometry || geometry.type !== 'LineString' || !Array.isArray(geometry.coordinates)
+    || geometry.coordinates.length < 2 || geometry.coordinates.length > 20000
+    || !geometry.coordinates.every(point => Array.isArray(point) && point.length === 2
+      && typeof point[0] === 'number' && Number.isFinite(point[0]) && Math.abs(point[0]) <= 180
+      && typeof point[1] === 'number' && Number.isFinite(point[1]) && Math.abs(point[1]) <= 90)) {
+    throw new ApiError('invalid_response');
+  }
+  return value as RouteResponse;
 }

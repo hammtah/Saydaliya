@@ -2,9 +2,12 @@
 
 Une API FastAPI et une application mobile React Native, Expo et TypeScript pour
 les trois slices. L'API propose `GET /health` et la recherche nearest de la
-Slice C. Le mobile b2 recherche depuis la position actuelle, demandée au clic,
+Slice C. Le mobile recherche depuis la position actuelle, demandée au clic,
 ou depuis une position de démo choisie explicitement. Il affiche la première
-pharmacie et conserve jusqu'à trois résultats en mémoire.
+pharmacie et conserve jusqu'à trois résultats en mémoire. c1 ajoute l'ouverture
+du composeur et d'un itinéraire externe Google Maps ; c2 ajoute une carte d'aperçu
+avec la liaison à vol d'oiseau entre la position de recherche et la pharmacie.
+c3 calcule séparément un trajet voiture OSRM et garde cette liaison en repli.
 Le contrôle `/health` ne vérifie ni PostgreSQL ni Kafka et ne nécessite pas Docker.
 
 **Avant de contribuer, lire [l'architecture commune](docs/architecture.md)**,
@@ -114,6 +117,7 @@ Depuis la racine :
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_api.py -v
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_routes.py -v
 .\.venv\Scripts\python.exe -m pip check
 ```
 
@@ -123,8 +127,8 @@ Depuis `mobile/` :
 npm run typecheck
 npm run check:expo
 npx expo-doctor
-node --test src/features/nearest/nearest.test.cjs src/hooks/useLocation.test.cjs
-npx expo export --platform android --output-dir .expo/b2-android --max-workers 2
+node --test src/features/nearest/nearest.test.cjs src/hooks/useLocation.test.cjs src/features/nearest/externalActions.test.cjs src/components/mapGeometry.test.cjs src/features/nearest/route.test.cjs
+npx expo export --platform android --output-dir .expo/c3-android --max-workers 2
 ```
 
 `npm run check:expo` vérifie les versions attendues par le SDK, sans les corriger.
@@ -156,8 +160,12 @@ sans redémarrer l'application. Aucun passage automatique à la démo.
 L'écran précise la source et la qualité : permission approximative Android/iOS
 ou précision supérieure à 100 m = avertissement ; précision absente ou invalide
 = « Précision inconnue ». La position réelle n'est ni persistée ni écrite dans
-les logs applicatifs. La session garde les résultats et la qualité de localisation,
-pas les coordonnées réelles ; celles-ci servent uniquement à l'appel HTTP.
+les logs applicatifs. Depuis c2, la session garde aussi les coordonnées utilisées
+par la **recherche réussie**, uniquement en mémoire pour la carte (`origin`).
+Elles sont absentes pendant l'acquisition et l'appel API, après un échec ou une
+liste vide, puis effacées à la nouvelle recherche ou à la fermeture de session.
+Aucun historique, stockage persistant ou paramètre de route Expo contenant cette
+position. Le bouton Naviguer transmet toujours seulement la destination pharmacie.
 
 Le provider conserve la session en mémoire et empêche les acquisitions/requêtes simultanées.
 Chaque nouvelle recherche efface immédiatement les anciens résultats, dès la
@@ -279,6 +287,313 @@ Références : [variables Expo et rechargement](https://docs.expo.dev/guides/env
 [navigation Expo Router](https://docs.expo.dev/router/basics/navigation/),
 [localisation Expo](https://docs.expo.dev/versions/latest/sdk/location/),
 [manifeste officiel Expo Go](https://github.com/expo/expo/blob/main/template-files/android/AndroidManifest.xml).
+
+## Mobile c1 — Appeler et Naviguer
+
+La fiche propose deux actions, définies dans
+`mobile/src/features/nearest/externalActions.ts`. Aucune nouvelle dépendance ni
+permission d'appel direct n'est ajoutée.
+
+- **Appeler** ouvre `tel:<numéro>` dans le composeur ; l'application ne lance
+  aucun appel automatiquement. Numéro absent, vide ou composé d'espaces : bouton
+  désactivé. Les séparateurs usuels sont retirés du lien ; une valeur contenant
+  un autre schéma, une commande USSD ou des paramètres est refusée.
+- **Naviguer** ouvre
+  `https://www.google.com/maps/dir/?api=1&destination=<latitude>%2C<longitude>`.
+  L'ordre est **latitude,longitude** ; la virgule est encodée avec
+  `URLSearchParams`. Seules les coordonnées de la pharmacie sont transmises,
+  sans origine, clé API, temps de trajet ou mode de déplacement imposé. Le lien
+  ouvre Google Maps ou son site dans le navigateur selon l'appareil. L'application
+  affiche seulement la distance à vol d'oiseau, sans calcul routier intégré.
+- Une ouverture refusée affiche un message fixe, puis le numéro ou le lien
+  complet dans un texte sélectionnable. Appuyer longuement pour copier. Un nouvel
+  essai efface ce message ; un nouveau résultat a son propre état d'actions.
+  Les doubles appuis sont bloqués pendant l'ouverture. Les boutons sont libérés
+  au succès, à l'échec ou au retour dans l'application ; une réponse tardive de
+  l'ancienne ouverture ne bloque pas la suivante.
+
+### Essai c1 sur téléphone, sans écrire dans sa base
+
+Après avoir démarré Docker Desktop, depuis la racine :
+
+```powershell
+# Option explicite : numéro fictif seulement sur la première pharmacie de démo.
+.\.venv\Scripts\python.exe -B tests/test_nearest.py --demo --demo-phone --duration 600 --api-host 0.0.0.0 --api-port 8001
+```
+
+`--demo-phone` ne fonctionne qu'avec `--demo`. Le lanceur vérifie son projet
+protégé et l'identité de sa base jetable avant toute écriture : **NEAREST DEMO 1**
+reçoit `0000000000`, les trois autres sont sans téléphone. Les gardes et les
+coordonnées ne changent pas. Depuis la position de démo, cette pharmacie reste
+le premier résultat, à environ 1,11 km. Sans l'option, le comportement historique
+est conservé : première pharmacie sans téléphone, numéros fictifs sur 2 et 4.
+Les cas de test existants et les données personnelles ne sont pas modifiés.
+
+1. Garder le terminal ouvert. Si 8001 est occupé, choisir un port libre ; aucun
+   processus existant ne sera arrêté. Dans `mobile/.env.local`, définir
+   `EXPO_PUBLIC_API_URL=http://<IP_LAN_DU_PC>:8001`, puis ouvrir `/health` depuis
+   le navigateur du téléphone sur le même réseau privé. HTTP local non chiffré ;
+   le lanceur garde les logs d'accès désactivés.
+2. Depuis `mobile/`, lancer `npm start -- --clear` (arrêter son ancien Metro avec
+   Ctrl+C si nécessaire), recharger Expo Go compatible SDK 58, puis choisir
+   **Utiliser la position de démo**, pas le bouton de position actuelle.
+3. Attendu : **NEAREST DEMO 1**, `0000000000` signalé comme fictif, Appeler actif.
+   Appuyer sur Appeler, vérifier seulement l'ouverture du composeur, puis revenir
+   à l'application. **Ne jamais appuyer sur le bouton qui lance l'appel.**
+   Répéter pour vérifier que l'action reste disponible après le retour.
+4. Appuyer sur Naviguer : vérifier la destination **33.6,-7.62**. Selon le système,
+   Maps ou le navigateur affiche l'itinéraire. Revenir et réessayer. En absence de
+   Maps, le lien HTTPS peut utiliser le navigateur ; si aucun gestionnaire ne
+   l'ouvre, le lien doit rester sélectionnable dans la fiche.
+5. Pour le téléphone absent : arrêter uniquement ce lanceur avec Ctrl+C, attendre
+   son nettoyage, puis relancer **la même commande sans `--demo-phone`**. Refaire
+   une recherche de démo : téléphone « non disponible », Appeler désactivé,
+   Naviguer actif. Une ancienne erreur ne doit pas rester sur la nouvelle fiche.
+6. Les erreurs d'ouverture et réponses tardives sont couvertes par un ouvreur
+   simulé dans les tests Node, sans ouverture native ni appel réel. Leur rendu,
+   la sélection du texte et les retours Android/iOS restent à observer sur le
+   téléphone ; il n'est pas garanti de provoquer un échec naturel sur tout appareil.
+
+La démo expire après dix minutes et retire uniquement ses propres ressources.
+Les fichiers SQL, le Compose et la base habituelle ne participent pas à cet essai.
+Un bundle Android n'est pas un APK et ne valide pas les applications externes.
+
+Références : [Linking React Native](https://reactnative.dev/docs/linking),
+[URL Google Maps universelle, sans clé API](https://developers.google.com/maps/documentation/urls/get-started).
+
+## Mobile c2 — carte du résultat
+
+`mobile/src/components/PharmacyMap.tsx` est partagé et reçoit des positions et
+libellés en props, sans importer `nearest/` ni appeler l'API ou le GPS. A peut
+le réutiliser pour une pharmacie sélectionnée. Aucun écran carte d'accueil ou
+filtre mobile n'est ajouté. La seule nouvelle dépendance directe est
+`react-native-maps` **1.29.11**, installée avec `npx expo install react-native-maps`.
+Son type GeoJSON est une dépendance transitive conservée dans le verrouillage.
+
+L'aperçu affiche la pharmacie en vert, la **position de démo en orange** ou la
+**position de la recherche réelle en bleu**, avec des libellés distincts. Cette
+dernière est un instantané, pas un suivi en direct. La ligne relie les deux points
+à vol d'oiseau (géodésique), sans itinéraire routier ni temps de trajet.
+Le cadrage prend des marges, limite le zoom pour les points proches et utilise
+le petit arc autour de ±180° pour les longitudes. Les dimensions réelles du cadre
+participent au calcul. Position absente/invalide, positions identiques ou limites
+de projection aux pôles : message de repli sans tentative de rendu natif.
+
+La carte est un aperçu **non interactif** : gestes de déplacement, rotation et
+zoom désactivés, touches laissées au défilement de la fiche. Elle ne déclenche
+pas de permission ni de nouvelle localisation (`showsUserLocation=false`).
+Elle utilise les fonds Google sur Android et Apple Maps sur iOS : Internet et
+les services du fournisseur restent nécessaires. Le SDK peut recevoir la zone
+affichée et gérer son cache de tuiles ; l'application ne persiste pas les coordonnées.
+
+Un import/rendu JavaScript en échec ou un chargement dépassant **15 secondes**
+affiche un repli. **Réessayer la carte** remonte seulement la carte avec la même
+position et le même résultat, sans nouvelle recherche API/GPS. La fiche et ses
+boutons restent indépendants. Android attend `onMapLoaded` (tuiles rendues).
+Apple Maps ne fournit pas cet événement dans cette version : `onMapReady` sert
+de signal disponible, sans garantir le chargement de toutes les tuiles. Le bouton
+reste donc visible même après ce signal, pour un fond resté vide. Une erreur
+native fatale ne peut pas être récupérée par une frontière d'erreur React.
+
+### Confidentialité et test modifié
+
+Le test qui exigeait l'absence de coordonnées dans tout le snapshot de session
+autorise désormais `origin` **uniquement pour le résultat courant en mémoire**,
+car la carte doit montrer la position utilisée pour ce résultat. Il vérifie
+son effacement et les réponses GPS tardives restent ignorées. Les contrôles
+ajoutés interdisent les écritures de stockage et logs dans le flux applicatif,
+testent l'absence d'origine utilisateur dans l'URL Google Maps et l'absence de
+paramètres de position dans les routes Expo. Voir le diff exact :
+
+```powershell
+git diff -- mobile/src/hooks/useLocation.test.cjs
+```
+
+### Essai c2 sur téléphone — à effectuer, pas validé par un bundle
+
+1. Démarrer Docker Desktop, puis depuis la racine :
+
+   ```powershell
+   .\.venv\Scripts\python.exe -B tests/test_nearest.py --demo --demo-phone --duration 600 --api-host 0.0.0.0 --api-port 8001
+   ```
+
+   Cette démo reste jetable. Si 8001 est occupé, choisir un port libre. Dans
+   `mobile/.env.local`, mettre `EXPO_PUBLIC_API_URL=http://<IP_LAN_DU_PC>:8001`,
+   et vérifier `/health` depuis le téléphone sur le même réseau privé.
+2. Depuis `mobile/`, lancer `npm ci` pour installer la nouvelle bibliothèque,
+   puis `npm start -- --clear`. Recharger Expo Go compatible SDK 58.
+3. Choisir **Utiliser la position de démo** : premier résultat NEAREST DEMO 1,
+   environ 1,11 km, repère orange à **33.59,-7.62**, pharmacie verte à
+   **33.6,-7.62**, ligne et mention « à vol d'oiseau ». Les deux points doivent
+   être visibles. Glisser verticalement sur la carte doit défiler la fiche.
+4. Choisir **Utiliser ma position**, accorder la permission si nécessaire :
+   repère bleu et libellé réel. La carte utilise cette recherche ; aucune
+   ancienne position ne doit rester après un nouvel essai en échec. Le cadrage
+   et la distance dépendent du lieu réel du téléphone, les pharmacies restent
+   à Casablanca. Vérifier aussi Appeler/Naviguer et le retour dans l'application.
+5. Appuyer sur **Réessayer la carte** : la fiche et sa distance restent les mêmes,
+   aucun nouvel appel nearest ne doit être lancé. Si Internet est indisponible,
+   un cache peut masquer la panne ; attendre un nouveau chargement ne garantit
+   donc pas de provoquer un échec sur chaque appareil. En cas de repli observé,
+   rétablir Internet puis réessayer seulement la carte. Les délais, points
+   identiques/invalides et événements tardifs sont simulés par les tests Node ;
+   les gestes et les tuiles réelles restent à vérifier sur Android/iOS.
+
+### Future version Android installable — documentation seulement
+
+Expo Go n'exige aucune clé propre au projet pour ce test. Pour une future APK/AAB,
+l'équipe devra choisir `android.package`, son environnement de signature et :
+
+- disposer d'un projet Google Cloud avec **Maps SDK for Android** activé et
+  facturation configurée ; vérifier ensemble tarifs/quotas, sans supposer un coût ;
+- fournir une clé restreinte à ce SDK et aux **package + SHA-1** des signatures
+  utilisées (développement et/ou Google Play) ;
+- injecter `GOOGLE_MAPS_ANDROID_API_KEY` depuis l'environnement de build privé,
+  jamais une valeur réelle dans Git. Dans le futur `app.config.ts`, conserver
+  les plugins existants et ajouter cette entrée au tableau `plugins` :
+
+  ```typescript
+  ['react-native-maps', {
+    androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_API_KEY,
+  }]
+  ```
+
+- reconstruire l'application et tester sa carte, ses permissions et sa politique
+  réseau HTTP/HTTPS. La clé sera embarquée côté client : les restrictions Google
+  sont essentielles, une variable de build n'en fait pas un secret serveur.
+
+Ce changement ne crée ni compte, ni facturation, ni clé, ni dossier natif,
+ni configuration de build installable. `app.config.ts` reste inchangé.
+Références : [Expo et react-native-maps](https://docs.expo.dev/versions/latest/sdk/map-view/),
+[configuration Android officielle Google](https://developers.google.com/maps/documentation/android-sdk/get-api-key).
+
+## Mobile c3 — trajet voiture OSRM
+
+Après nearest, le mobile appelle uniquement notre **POST `/api/routes/driving`**
+pour la pharmacie affichée. La fiche apparaît immédiatement et reste utilisable
+pendant ce calcul indépendant. Le classement des pharmacies et le champ nearest
+`distance_m` restent à vol d'oiseau ; c3 ne cherche pas le plus rapide des trois.
+
+En succès, la fiche distingue distance **par la route**, durée estimée arrondie
+en minutes **hors trafic temps réel**, et distance **à vol d'oiseau**. Pour moins
+de 60 secondes positives, elle affiche « moins d'une minute ». OSRM fournit les
+mètres, secondes et le tracé GeoJSON : aucune vitesse/durée n'est déduite de la
+distance aérienne. La carte cadre tous les points du trajet, pas seulement ses
+extrémités. Les points OSRM peuvent être recalés sur la voirie.
+
+En cas d'absence de trajet, zone refusée, erreur ou délai dépassé : **Temps
+indisponible**, ligne droite c2 et fiche conservée. **Réessayer le trajet** apparaît
+uniquement dans cet état, jamais après un succès ; pendant le calcul, un indicateur
+de chargement le remplace. Il fait une nouvelle demande seulement au clic ; **Réessayer la carte** ne refait aucun
+appel OSRM. Sur 429, `Retry-After` bloque le réessai jusqu'à l'échéance ; le compte
+à rebours ne lance aucune requête. Une nouvelle recherche annule l'ancienne via
+AbortController, efface son tracé et ignore sa réponse tardive.
+
+### Serveur et limites
+
+`OSRM_BASE_URL`, variable du **backend uniquement**, vaut en développement
+`https://router.project-osrm.org`. On peut la remplacer par une instance voiture
+hébergée sans changer le code. Une valeur vide ou invalide désactive le calcul
+avec un 503, sans contacter silencieusement le serveur public. Aucun compte,
+clé, paiement ou autre dépendance n'est ajouté.
+
+Le paquet exact est **`httpx2==2.16.2`**, déjà déclaré dans `requirements.txt` et
+installé pour les tests FastAPI/Starlette. Il est désormais aussi utilisé côté
+API pour OSRM. Les métadonnées locales FastAPI/Starlette le mentionnent dans
+leurs extras standard/full ; ce n'est pas une dépendance automatique du FastAPI
+minimal. Sa version reste inchangée. GeoJSON évite un décodeur polyline externe.
+
+Le trajet accepte seulement des nombres finis dans le rectangle technique
+**latitude 20 à 37 / longitude −18 à 0**, bornes incluses, et une séparation
+**≤ 100 km à vol d'oiseau**. Ces limites sont vérifiées avant OSRM ; ce rectangle
+n'est pas une délimitation administrative. Le reste du contrat nearest conserve
+ses bornes WGS84 habituelles. La route calculée peut être plus longue que 100 km.
+
+L'API adresse OSRM en **longitude,latitude**, profil voiture `driving`, avec
+géométrie simplifiée, sans alternatives ni instructions pas à pas. Délai total
+serveur : **3 s**, mobile : **5 s**. User-Agent identifiant le projet. Limiteur
+commun à tous les clients du processus : **un départ/s**, une requête en cours,
+pas de file ou relance automatique. Le 429 OSRM prolonge ce blocage.
+
+Pour la démo publique : **une API partagée, un seul worker**, sans `--workers 2`
+ni instances simultanées indépendantes. Le limiteur mémoire n'est pas distribué
+entre plusieurs PC/processus. L'équipe doit se coordonner ou utiliser une
+instance OSRM maîtrisée pour un autre déploiement. Le service public est réservé
+à un usage raisonnable, non commercial, sans garantie de disponibilité.
+
+### Confidentialité
+
+Le POST trajet reçoit les positions dans son corps, jamais dans son URL. Ses
+erreurs sont génériques et sans écho des entrées ; ses réponses ont
+`Cache-Control: no-store`. Aucun stockage persistant/cache de trajets applicatif,
+corps ou URL OSRM dans nos logs. Les logs HTTP du client sont filtrés pendant la
+demande OSRM, même à DEBUG. Ne pas activer de journalisation des corps sur le
+serveur/proxy/APM ; conserver les lancements Uvicorn avec `--no-access-log`.
+La session mobile garde le résultat et la géométrie en mémoire seulement.
+
+**Le tiers public reçoit l'origine et la destination dans l'URL de son API OSRM
+et conserve des logs.** Notre code ne peut pas supprimer cette conservation
+externe. L'application le signale et affiche les attributions OSM/OSRM et le lien
+« Corriger la carte », sans coordonnées dans ces liens. Le GET nearest historique
+transmet toujours latitude/longitude dans son URL, explicitement conservé par
+l'équipe ; la nouvelle règle sans coordonnées dans l'URL s'applique au trajet.
+
+### Tests automatiques et essai réel séparé
+
+Les nouveaux tests `test_routes.py` remplacent OSRM par `httpx2.MockTransport`
+et bloquent le vrai transport réseau. Les tests mobiles de trajet remplacent
+`fetch` et les ouvertures natives. Les anciens tests nearest/localisation injectent
+un résultat OSRM simulé. **Aucun test automatique ne contacte OSRM public.** Les
+anciens tests HTTP/PostGIS continuent à utiliser seulement leurs services locaux
+isolés ; ils ne prennent aucune position réelle sur un appareil.
+
+L'essai suivant est **manuel**, volontairement séparé et non exécuté par l'agent.
+Il envoie uniquement les coordonnées fictives de la démo au service public.
+Après démarrage de Docker Desktop, depuis la racine :
+
+```powershell
+$env:OSRM_BASE_URL = 'https://router.project-osrm.org'
+.\.venv\Scripts\python.exe -B tests/test_nearest.py --demo --demo-phone --duration 600 --api-host 0.0.0.0 --api-port 8001
+```
+
+Le lanceur configure `DATABASE_URL` pour sa base jetable, conserve les données
+personnelles et refuse un port occupé. Aucun seed habituel n'est nécessaire.
+Téléphone et PC sur réseau privé ; configurer `mobile/.env.local` avec
+`EXPO_PUBLIC_API_URL=http://<IP_LAN_DU_PC>:8001`, vérifier `/health`, puis depuis
+`mobile/` lancer `npm start -- --clear` et recharger Expo Go compatible SDK 58.
+
+1. Choisir **Utiliser la position de démo**, pour NEAREST DEMO 1, plutôt qu'envoyer
+   sa position réelle. Attendu : fiche immédiate, puis métriques/tracé routier
+   si le service répond, ou « Temps indisponible » et ligne à vol d'oiseau sinon.
+   Aucune distance ou durée chiffrée de route n'est promise à l'avance.
+2. Vérifier la distinction des distances, l'arrondi en minutes, « hors trafic »
+   et les attributions. Réessayer la carte doit garder le même trajet sans OSRM.
+3. Si le temps est indisponible, utiliser **Réessayer le trajet** : un seul nouvel
+   appel. Le bouton disparaît pendant la demande et après un succès, puis revient
+   avec « Temps indisponible » si le nouvel essai échoue. Si 429, il reste bloqué pendant `Retry-After`, sans relance à
+   l'expiration. Pour les scénarios de panne non reproductibles naturellement,
+   se référer aux simulations, sans les déclarer testés sur téléphone.
+4. Refaire une recherche pendant un calcul : aucun tracé tardif de l'ancienne
+   recherche ne doit se superposer. Appeler/Naviguer et le défilement restent
+   utilisables. Le numéro `0000000000` est fictif : ne pas lancer d'appel réel.
+
+Pour un contrôle manuel de l'API depuis un autre terminal, sans coordonnées dans
+l'URL, attendre au moins une seconde après une précédente demande :
+
+```powershell
+$routeBody = '{"origin":{"latitude":33.59,"longitude":-7.62},"destination":{"latitude":33.6,"longitude":-7.62}}'
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8001/api/routes/driving' -ContentType 'application/json' -Body $routeBody | Select-Object status,distance_m,duration_s
+```
+
+Cet appel réel est à lancer seulement par l'utilisateur. Ne pas le mettre dans
+une boucle ou une suite de tests. Finir avec Ctrl+C dans le lanceur, qui retire
+uniquement ses ressources ; la démo expire après dix minutes. Un essai avec la
+position réelle est un choix distinct : il transmet ces données au tiers public.
+
+Références : [contrat API détaillé](docs/api-contract.md),
+[politique de démo OSRM](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server),
+[opérateur : usage et conservation des logs](https://routing.openstreetmap.de/about.html),
+[API et ordre des coordonnées](https://project-osrm.org/docs/v26.6.1/http.html).
 
 ## API nearest — Slice C, étape a
 
