@@ -11,6 +11,8 @@ export default function RootLayout() {
         contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Screen name="index" options={{ title: 'Night Pharmacy Finder' }} />
         <Stack.Screen name="result" options={{ title: 'Votre résultat' }} />
+        <Stack.Screen name="status" options={{ title: 'État des pharmacies' }} />
+        <Stack.Screen name="coverage" options={{ title: 'Couverture de garde' }} />
       </Stack>
     </SearchProvider>
   );
