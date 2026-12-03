@@ -1,5 +1,6 @@
 .vscode/
 .local-backups/
+.local-demo/
 ANALYSE_PROJET.md
 __pycache__/
 *.pyc
@@ -11,3 +12,8 @@ logs/
 .env.*
 *.env
 .venv/
+!mobile/.env.example
+node_modules/
+.expo/
+expo-env.d.ts
+mobile/dist/

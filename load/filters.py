@@ -19,6 +19,7 @@ The meaning of "All" still needs a team decision.
 
 import argparse
 import os
+from pathlib import Path
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://pharma:pharma@localhost:5432/pharmacy"
@@ -34,20 +35,19 @@ FILTERS = {
     "24h": "WHERE has_active_24h_duty",
 }
 
-QUERY = """
-SELECT
-    id, name, address, has_active_24h_duty, last_status, last_confirmed_at,
-    ST_Distance(geom, here.pt) AS distance_m
-FROM v_open_now,
-     (SELECT ST_SetSRID(ST_MakePoint(%(lon)s, %(lat)s), 4326)::geography AS pt) AS here
-{where}
-ORDER BY geom <-> here.pt          -- "<->" = distance operator, can use the GIST index
-LIMIT %(limit)s
-"""
+QUERY = (Path(__file__).resolve().parents[1] / "queries/nearest.sql").read_text(
+    encoding="utf-8"
+)
 
 
 def build_query(filter_name):
-    return QUERY.format(where=FILTERS[filter_name])
+    # Preserve the historical CLI's spheroidal displayed distance and seven columns.
+    # These SQL expressions are constants; user values remain psycopg parameters.
+    return QUERY.format(
+        where=FILTERS[filter_name],
+        distance_expression="ST_Distance(geom, here.pt)",
+        extra_columns="",
+    )
 
 
 def main():

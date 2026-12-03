@@ -1,0 +1,32 @@
+1. run docker compose
+2. copy .env.example to .env.local (in the mobile folder)
+3. add your ip address to .env.local
+4. run npm start (for expo go) after npm ci
+
+
+.venv/bin/python -B demo/realistic.py start
+
+
+.venv/bin/python -B - <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, "tests")
+from test_realistic_demo import population
+p = Path(".local-demo/osm-fictif.json")
+p.parent.mkdir(parents=True, exist_ok=True)
+p.write_text(json.dumps(population()), encoding="utf-8")
+PY
+
+
+
+.venv/bin/python -B demo/realistic.py import --file .local-demo/osm-fictif.json
+
+.venv/bin/python -B demo/realistic.py consumer
+
+ .venv/bin/python -B demo/realistic.py refresh
+.venv/bin/python -B demo/realistic.py status
+
+export DATABASE_URL='postgresql://demo:demo@127.0.0.1:55432/pharmacy_demo'
+
+.venv/bin/python -m uvicorn backend.main:app \
+  --host 0.0.0.0 --port 8001 --no-access-log
