@@ -3,6 +3,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from '
 
 import type { Position } from '../api/types';
 import { createMapLoadController, getMapGeometry, getPositionMarker } from './mapGeometry';
+import { colors, radii, spacing, typography } from '../theme';
 
 type Props = {
   origin: Position | null;
@@ -52,7 +53,7 @@ export function PharmacyMap({ origin, pharmacy, pharmacyName, source, routeCoord
       <Text style={[styles.legend, { color: userColor }]}>{userLabel}</Text>
       <Text style={styles.legend}>Pharmacie : {pharmacyName}</Text>
       {fallback ? (
-        <Text accessibilityRole="alert" style={styles.body}>
+        <Text accessibilityRole="alert" style={[styles.body, styles.errorText]}>
           {!geometry.ok ? geometry.message : 'La carte n’a pas pu être chargée. La fiche et ses boutons restent disponibles.'}
         </Text>
       ) : (
@@ -67,15 +68,17 @@ export function PharmacyMap({ origin, pharmacy, pharmacyName, source, routeCoord
                 onMapLoaded={() => controller.loaded(state.attempt)}
                 onMapReady={() => { if (Platform.OS === 'ios') controller.loaded(state.attempt); }}>
                 <module.Marker coordinate={geometry.origin} title={userLabel} pinColor={userColor} />
-                <module.Marker coordinate={geometry.pharmacy} title={pharmacyName} pinColor="#176b58" />
+                <module.Marker coordinate={geometry.pharmacy} title={pharmacyName} pinColor={colors.primary} />
                 <module.Polyline coordinates={geometry.line}
-                  strokeColor="#176b58" strokeWidth={3} geodesic={!routeCoordinates} />
+                  strokeColor={colors.surface} strokeWidth={7} geodesic={!routeCoordinates} />
+                <module.Polyline coordinates={geometry.line}
+                  strokeColor={colors.primary} strokeWidth={4} geodesic={!routeCoordinates} />
               </module.default>
             </MapBoundary>
           ) : null}
           {state.status === 'loading' ? (
             <View style={styles.loading} accessibilityLiveRegion="polite">
-              <ActivityIndicator color="#176b58" />
+              <ActivityIndicator color={colors.primary} />
               <Text style={styles.body}>Chargement de la carte…</Text>
             </View>
           ) : null}
@@ -96,17 +99,18 @@ export function PharmacyMap({ origin, pharmacy, pharmacyName, source, routeCoord
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: '#ffffff', padding: 20, borderRadius: 16, gap: 12 },
-  title: { fontSize: 20, fontWeight: '700', color: '#173b35' },
-  legend: { fontSize: 15, lineHeight: 22, color: '#176b58', fontWeight: '600' },
-  body: { fontSize: 16, lineHeight: 24, color: '#4c625e' },
-  caption: { fontSize: 13, lineHeight: 19, color: '#4c625e' },
-  frame: { height: 240, overflow: 'hidden', borderRadius: 12, backgroundColor: '#edf2f0' },
+  card: { backgroundColor: colors.surface, padding: spacing.xl, borderRadius: radii.card, gap: spacing.md },
+  title: { ...typography.section, color: colors.text },
+  legend: { ...typography.label, color: colors.primary },
+  body: { ...typography.small, color: colors.secondaryText },
+  errorText: { color: colors.error },
+  caption: { ...typography.caption, color: colors.secondaryText },
+  frame: { height: 240, overflow: 'hidden', borderRadius: radii.control, backgroundColor: colors.mapBackground },
   loading: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
-    alignItems: 'center', justifyContent: 'center', gap: 12,
-    backgroundColor: '#edf2f0' },
-  button: { minHeight: 48, borderWidth: 1, borderColor: '#176b58', borderRadius: 12, padding: 12,
-    alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: '#176b58', fontSize: 16, fontWeight: '600' },
-  pressed: { opacity: 0.6 },
+    alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.md,
+    backgroundColor: colors.mapBackground },
+  button: { minHeight: 52, borderWidth: 1, borderColor: colors.primary, borderRadius: radii.control, padding: spacing.lg,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  buttonText: { ...typography.action, color: colors.primary, textAlign: 'center', maxWidth: '100%', flexShrink: 1 },
+  pressed: { backgroundColor: colors.primarySoft },
 });

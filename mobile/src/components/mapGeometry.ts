@@ -1,4 +1,5 @@
 import type { Position } from '../api/types';
+import { colors } from '../theme';
 
 export const MAP_LOAD_TIMEOUT_MS = 15000;
 const MERCATOR_LIMIT = 85.05112878;
@@ -71,8 +72,8 @@ export function getMapGeometry(from: unknown, to: unknown, width = 320, height =
 
 export function getPositionMarker(source: 'current' | 'demo') {
   return source === 'demo'
-    ? { title: 'Position de démo', color: '#b45309' }
-    : { title: 'Votre position lors de la recherche', color: '#2563eb' };
+    ? { title: 'Position de démo', color: colors.mapDemoPosition }
+    : { title: 'Votre position lors de la recherche', color: colors.mapRealPosition };
 }
 
 export function positionsFromGeoJson(coordinates: readonly (readonly [number, number])[]): Position[] {

@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import type { RouteState } from './SearchProvider';
 import { openAttribution, ROUTE_ATTRIBUTION } from './externalActions';
+import { colors, radii, spacing, typography } from '../../theme';
 
 export function RouteDetails({ route, onRetry }: { route: RouteState; onRetry(): boolean }) {
   const [now, setNow] = useState(Date.now());
@@ -22,20 +23,20 @@ export function RouteDetails({ route, onRetry }: { route: RouteState; onRetry():
   return (
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.title}>Trajet en voiture</Text>
-      <Text accessibilityLiveRegion="polite" style={styles.body}>
+      <Text accessibilityLiveRegion="polite" style={[styles.body, route.status === 'unavailable' && styles.errorText]}>
         {route.status === 'loading' ? 'Calcul du trajet… La fiche reste disponible.'
           : route.status === 'ready' ? 'Durée estimée : le trafic en temps réel n’est pas pris en compte.'
             : 'Temps indisponible. La distance et la liaison à vol d’oiseau restent affichées.'}
       </Text>
-      {route.status === 'loading' ? <ActivityIndicator color="#176b58" accessibilityLabel="Calcul du trajet en cours" /> : null}
+      {route.status === 'loading' ? <ActivityIndicator color={colors.primary} accessibilityLabel="Calcul du trajet en cours" /> : null}
       {route.reason === 'rate_limited' ? <Text style={styles.body}>
         {seconds ? `Limite atteinte. Réessai possible dans ${seconds} s.` : 'Vous pouvez demander un nouveau trajet.'}
       </Text> : null}
       {route.status === 'unavailable' ? (
         <Pressable accessibilityRole="button" disabled={disabled}
           accessibilityState={{ disabled }} onPress={() => { onRetry(); }}
-          style={({ pressed }) => [styles.button, (pressed || disabled) && styles.dimmed]}>
-          <Text style={styles.buttonText}>Réessayer le trajet</Text>
+          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed, disabled && styles.buttonDisabled]}>
+          <Text style={[styles.buttonText, disabled && styles.disabledText]}>Réessayer le trajet</Text>
         </Pressable>
       ) : null}
       <Text style={styles.body}>Le calcul transmet la position et la pharmacie au serveur OSRM. Le serveur public de démo conserve des logs.</Text>
@@ -48,20 +49,24 @@ export function RouteDetails({ route, onRetry }: { route: RouteState; onRetry():
           </Pressable>
         ))}
       </View>
-      {linkError ? <Text selectable accessibilityRole="alert" style={styles.body}>Impossible d’ouvrir le lien : {linkError}</Text> : null}
+      {linkError ? <Text selectable accessibilityRole="alert" style={[styles.body, styles.errorText]}>Impossible d’ouvrir le lien : {linkError}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 20, borderRadius: 16, backgroundColor: '#ffffff', gap: 12 },
-  title: { fontSize: 20, fontWeight: '700', color: '#173b35' },
-  body: { fontSize: 15, lineHeight: 22, color: '#4c625e' },
-  button: { minHeight: 48, borderWidth: 1, borderColor: '#176b58', borderRadius: 12,
-    padding: 12, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: '#176b58', fontSize: 16, fontWeight: '600' },
-  dimmed: { opacity: 0.5 },
-  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  link: { minHeight: 44, justifyContent: 'center' },
-  linkText: { color: '#176b58', fontSize: 15, textDecorationLine: 'underline' },
+  card: { padding: spacing.xl, borderRadius: radii.card, backgroundColor: colors.surface, gap: spacing.md },
+  title: { ...typography.section, color: colors.text },
+  body: { ...typography.small, color: colors.secondaryText },
+  errorText: { color: colors.error },
+  button: { minHeight: 52, borderWidth: 1, borderColor: colors.primary, borderRadius: radii.control,
+    backgroundColor: colors.surface, padding: spacing.lg, alignItems: 'center', justifyContent: 'center' },
+  buttonPressed: { backgroundColor: colors.primarySoft },
+  buttonText: { ...typography.action, color: colors.primary, textAlign: 'center', maxWidth: '100%', flexShrink: 1 },
+  buttonDisabled: { backgroundColor: colors.disabledBackground, borderColor: colors.disabledText },
+  disabledText: { color: colors.disabledText },
+  links: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  link: { minHeight: 48, minWidth: 48, maxWidth: '100%', flexShrink: 1, justifyContent: 'center',
+    paddingVertical: spacing.sm, paddingHorizontal: spacing.sm },
+  linkText: { ...typography.small, color: colors.primary, textDecorationLine: 'underline', flexShrink: 1 },
 });
