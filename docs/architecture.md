@@ -87,7 +87,8 @@ Pharmacy-Garden/
 │       │       └── externalActions.test.cjs Présent · C — URL et ouvertures simulées, aucun appel réel
 │       ├── i18n.ts                       Prévu · Commun, préparé par C — langue et RTL
 │       ├── locales/fr.json, ar.json      Prévu · Commun, préparé par C — traductions
-│       └── theme.ts                      Prévu · Commun, préparé par C — clair/sombre
+│       ├── theme.ts                      Présent · Commun, préparé par C — couleurs, espacements, arrondis et typographie
+│       └── theme.test.cjs                Présent · Commun — contrastes et contraintes de présentation
 ├── benchmarks/nearest.py                 Prévu · C — mesure dans une base isolée
 └── tests/
     ├── test_step0.py, test_demo_24h.py    E · Commun — tests isolés existants
@@ -223,6 +224,71 @@ cette conservation tierce est documentée et annoncée dans l'app. Attributions
 OpenStreetMap/OSRM et lien Corriger la carte restent lisibles et sans positions.
 Les nouveaux tests utilisent un transport OSRM simulé, avec interdiction réseau,
 et les anciens tests mobiles simulent aussi le nouveau calcul automatique.
+
+## Style mobile commun
+
+`mobile/src/theme.ts` contient uniquement des constantes de couleurs,
+d'espacements, d'arrondis et de typographie, avec les polices système. Aucun état,
+mode sombre, langue ou dépendance. Les styles de disposition restent locaux aux
+écrans et composants. A et B peuvent utiliser les mêmes constantes sans importer
+`nearest/`. Coordonner les changements du thème, de l'accueil, du layout et de la
+carte avec les autres slices et demander une relecture.
+
+La présentation conserve tous les textes, états, callbacks, délais et réessais.
+La position occupe un bloc plus compact ; le nom et la distance restent dominants.
+Les contrôles ont une hauteur minimale de 52 dp (56 pour la recherche d'accueil),
+les liens OSM/OSRM une cible minimale de 48 × 48 dp avec retour à la ligne.
+Les cartes et boutons n'ont pas de hauteur de texte fixe ni de limite de lignes.
+Le code ne désactive pas le grossissement de police. Les boutons Appeler/Naviguer
+peuvent passer sur deux lignes de disposition si l'écran est étroit.
+
+`PharmacyMap.tsx` garde ses props, sa hauteur de carte de 240 dp, son cadrage et
+son comportement non interactif pour A. Le tracé reçoit un contour blanc ; son
+cycle de chargement et ses réessais sont inchangés. Dans `mapGeometry.ts`, seules
+les références aux couleurs des repères sont centralisées, avec les mêmes valeurs.
+
+### Contrastes calculés
+
+Ratios calculés par luminance relative sRGB dans `mobile/src/theme.test.cjs`,
+pour les aplats opaques suivants. Ils ne certifient pas toute l'interface native.
+
+| Usage (premier plan / fond) | Couleurs | Rapport |
+|---|---|---:|
+| Texte principal / blanc | #173b35 / #ffffff | 12,256:1 |
+| Texte secondaire / blanc | #4c625e / #ffffff | 6,530:1 |
+| Texte secondaire / écran | #4c625e / #f4f7f6 | 6,058:1 |
+| Liens, distance, texte secondaire de bouton / blanc | #176b58 / #ffffff | 6,402:1 |
+| Texte blanc / bouton principal | #ffffff / #176b58 | 6,402:1 |
+| Texte blanc / bouton principal appuyé | #ffffff / #115243 | 9,084:1 |
+| Texte vert / bouton secondaire appuyé | #176b58 / #e9f3ee | 5,645:1 |
+| Texte désactivé / fond désactivé | #52655e / #e2e9e6 | 5,036:1 |
+| Erreur / fond erreur | #9c2f26 / #fff2f0 | 6,745:1 |
+| Erreur / blanc | #9c2f26 / #ffffff | 7,373:1 |
+| Erreur / écran | #9c2f26 / #f4f7f6 | 6,840:1 |
+| Légende position réelle / blanc | #2563eb / #ffffff | 5,169:1 |
+| Légende position démo / blanc | #b45309 / #ffffff | 5,022:1 |
+| Texte / fond d'attente de carte | #4c625e / #edf2f0 | 5,771:1 |
+| Repère réel / fond d'attente | #2563eb / #edf2f0 | 4,568:1 |
+| Repère démo / fond d'attente | #b45309 / #edf2f0 | 4,438:1 |
+| Pharmacie / fond d'attente | #176b58 / #edf2f0 | 5,658:1 |
+| Tracé / contour blanc | #176b58 / #ffffff | 6,402:1 |
+
+Les couleurs des repères réel/pharmacie et démo/pharmacie ont respectivement
+des rapports de **1,239:1** et **1,275:1** : la couleur seule ne suffit pas à
+garantir leur distinction. Les libellés existants sont conservés. Les couleurs
+des tuiles et les repères natifs varient selon le fournisseur et le téléphone :
+ces tableaux ne prouvent pas leur contraste sur toutes les cartes. Le contour
+blanc du tracé apporte un contraste local fixe, sans changer son chemin.
+
+Depuis `mobile/`, `node --test src/theme.test.cjs` recalcule ces rapports et
+vérifie les contraintes de disposition. Les tests existants restent inchangés.
+La vérification de structure à 320 dp (retour des boutons à la ligne, absence de
+troncature forcée, hauteurs extensibles) n'est pas une mesure de rendu natif.
+À vérifier sur téléphone dans Expo Go : petite largeur, police système à 200 %
+et au maximum disponible, noms/adresses/liens longs, tous les états, défilement
+complet, cibles tactiles, TalkBack/VoiceOver et repères sur fonds de carte variés.
+Utiliser les données fictives de la démo isolée et ne lancer aucun appel réel.
+Le mode sombre et l'arabe/RTL restent dans l'étape e, sans activation ici.
 
 ## Fichiers partagés et pull requests
 

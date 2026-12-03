@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useNearest } from '../features/nearest/useNearest';
 import { LocationSummary } from '../features/nearest/LocationSummary';
+import { colors, radii, spacing, typography } from '../theme';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -36,19 +37,19 @@ export default function HomeScreen() {
           accessibilityState={{ disabled: loading, busy: loading }}
           disabled={loading}
           onPress={() => findNearest('current')}
-          style={({ pressed }) => [styles.button, (pressed || loading) && styles.buttonDimmed]}
+          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed, loading && styles.buttonDisabled]}
         >
-          {loading ? <ActivityIndicator color="#ffffff" /> : null}
-          <Text style={styles.buttonText}>{loading ? 'Recherche en cours…' : 'Trouver la pharmacie la plus proche'}</Text>
+          {loading ? <ActivityIndicator color={colors.disabledText} /> : null}
+          <Text style={[styles.buttonText, loading && styles.disabledText]}>{loading ? 'Recherche en cours…' : 'Trouver la pharmacie la plus proche'}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: loading }}
           disabled={loading}
           onPress={() => findNearest('demo')}
-          style={({ pressed }) => [styles.secondaryButton, (pressed || loading) && styles.buttonDimmed]}
+          style={({ pressed }) => [styles.secondaryButton, pressed && styles.secondaryPressed, loading && styles.buttonDisabled]}
         >
-          <Text style={styles.secondaryText}>Utiliser la position de démo</Text>
+          <Text style={[styles.secondaryText, loading && styles.disabledText]}>Utiliser la position de démo</Text>
         </Pressable>
         <Text style={styles.footnote}>Distances à vol d’oiseau · localisation uniquement à votre demande</Text>
       </ScrollView>
@@ -57,15 +58,21 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#f4f7f6' },
-  content: { flexGrow: 1, justifyContent: 'center', padding: 24, maxWidth: 560, width: '100%', alignSelf: 'center', gap: 20 },
-  eyebrow: { color: '#41675c', fontSize: 12, fontWeight: '700', letterSpacing: 1.2 },
-  title: { fontSize: 34, lineHeight: 40, fontWeight: '700', color: '#173b35' },
-  description: { fontSize: 17, lineHeight: 25, color: '#4c625e' },
-  button: { minHeight: 56, borderRadius: 12, backgroundColor: '#176b58', alignItems: 'center', justifyContent: 'center', padding: 16, gap: 8 },
-  buttonDimmed: { opacity: 0.65 },
-  buttonText: { fontSize: 17, fontWeight: '600', color: '#ffffff', textAlign: 'center' },
-  secondaryButton: { minHeight: 52, padding: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: '#176b58' },
-  secondaryText: { fontSize: 16, fontWeight: '600', color: '#176b58', textAlign: 'center' },
-  footnote: { fontSize: 13, color: '#4c625e', textAlign: 'center' },
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1, justifyContent: 'flex-start', padding: spacing.xl, paddingTop: spacing.section,
+    maxWidth: 560, width: '100%', alignSelf: 'center', gap: spacing.xl },
+  eyebrow: { ...typography.eyebrow, color: colors.secondaryText },
+  title: { ...typography.display, color: colors.text },
+  description: { ...typography.body, color: colors.secondaryText },
+  button: { minHeight: 56, borderRadius: radii.control, backgroundColor: colors.primary,
+    alignItems: 'center', justifyContent: 'center', padding: spacing.lg, gap: spacing.sm },
+  buttonPressed: { backgroundColor: colors.primaryPressed },
+  buttonDisabled: { backgroundColor: colors.disabledBackground, borderColor: colors.disabledText },
+  disabledText: { color: colors.disabledText },
+  buttonText: { ...typography.action, color: colors.surface, textAlign: 'center', flexShrink: 1, maxWidth: '100%' },
+  secondaryButton: { minHeight: 52, padding: spacing.lg, alignItems: 'center', justifyContent: 'center',
+    borderRadius: radii.control, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.surface },
+  secondaryPressed: { backgroundColor: colors.primarySoft },
+  secondaryText: { ...typography.action, color: colors.primary, textAlign: 'center', flexShrink: 1, maxWidth: '100%' },
+  footnote: { ...typography.caption, color: colors.secondaryText, textAlign: 'center' },
 });
