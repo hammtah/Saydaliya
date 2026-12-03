@@ -37,18 +37,23 @@ Pharmacy-Garden/
 │   ├── simulator.py                      E · A — producteur/simulateur duty-rota
 │   ├── consumer.py                       E · A — consommateur duty-rota
 │   ├── filters.py                        E · A — filtres CLI, commandes conservées
-│   └── confirmations_consumer.py         Prévu · B — topic confirmations vers la base
+├── confirm/
+│   ├── consumer.py                       Présent · B — confirmations vers la base
+│   ├── simulator.py                      Présent · B — signalements fictifs
+│   └── freshness.py                      Présent · B — données de fraîcheur et CLI
+├── zones/
+│   └── coverage_map.py                   Présent · B — calcul GeoJSON PostGIS
 ├── backend/
 │   ├── __init__.py                       Socle · Commun — paquet Python
 │   ├── main.py                           Socle · Commun — application unique, /health
 │   ├── config.py                        Présent · Commun — configuration serveur
 │   ├── db.py                            Présent · Commun — connexions PostgreSQL
-│   ├── kafka.py                         Prévu · Commun, préparé par B — transport Kafka
 │   └── features/
 │       ├── __init__.py                   Présent · Commun — paquet des fonctionnalités
 │       ├── pharmacies.py                 Prévu · A — liste et filtres
-│       ├── confirmations.py              Prévu · B — API et producteur confirmations
-│       ├── coverage.py                   Prévu · B — calcul de couverture
+│       ├── confirmations.py              Présent · B — API de signalements et fraîcheur
+│       ├── confirmation_producer.py      Présent · B — producteur Kafka
+│       ├── coverage.py                   Présent · B — API de couverture
 │       ├── nearest.py                    Présent · C — recherche des trois plus proches
 │       └── routes.py                     Présent · C — proxy OSRM, validation de zone et limiteur
 ├── mobile/
@@ -60,8 +65,9 @@ Pharmacy-Garden/
 │       ├── app/
 │       │   ├── _layout.tsx               Socle · Commun — navigation et providers
 │       │   ├── index.tsx                 Présent · Commun — accueil, position réelle ou démo explicite
-│       │   ├── result.tsx                Présent · C — première fiche ; intégration B ultérieure
-│       │   └── coverage.tsx              Prévu · B — écran couverture
+│       │   ├── result.tsx                Présent · C — première fiche et signalement Slice B
+│       │   ├── status.tsx                Présent · B — état et signalements
+│       │   └── coverage.tsx              Présent · B — écran couverture
 │       ├── api/
 │       │   ├── client.ts                 Socle · Commun — HTTP, EXPO_PUBLIC_API_URL
 │       │   └── types.ts                  Présent · Commun, préparé par C — types des réponses API
@@ -75,9 +81,13 @@ Pharmacy-Garden/
 │       ├── features/
 │       │   ├── duty/DutyFilters.tsx      Prévu · A — Open now / 24h
 │       │   ├── confirmations/
-│       │   │   ├── ConfirmationButtons.tsx  Prévu · B — signalements via l'API
-│       │   │   └── ConfirmationAge.tsx      Prévu · B — fraîcheur du signalement
-│       │   ├── coverage/CoverageMap.tsx  Prévu · B — zones de couverture
+│       │   │   ├── ConfirmationPanel.tsx Présent · B — signalement ouvert/fermé
+│       │   │   ├── FreshnessLabel.tsx    Présent · B — âge du signalement
+│       │   │   ├── StatusScreen.tsx      Présent · B — liste et rapports récents
+│       │   │   └── confirmations.test.cjs Présent · B — appels HTTP simulés
+│       │   ├── coverage/
+│       │   │   ├── CoverageScreen.tsx    Présent · B — carte des zones
+│       │   │   └── geojson.ts            Présent · B — adaptation GeoJSON
 │       │   └── nearest/
 │       │       ├── SearchProvider.tsx    Présent · C — session, acquisition et démo explicite unique
 │       │       ├── useNearest.ts         Présent · C — accès à la session de recherche
@@ -91,34 +101,23 @@ Pharmacy-Garden/
 │       │       └── externalActions.test.cjs Présent · C — URL et ouvertures simulées, aucun appel réel
 │       ├── i18n.ts                       Prévu · Commun, préparé par C — langue et RTL
 │       ├── locales/fr.json, ar.json      Prévu · Commun, préparé par C — traductions
-<<<<<<< HEAD
-│       └── theme.ts                      Prévu · Commun, préparé par C — clair/sombre
+│       ├── theme.ts                      Présent · Commun — tokens d'interface
+│       └── theme.test.cjs                Présent · Commun — contrastes et disposition
 ├── benchmarks/
 │   ├── nearest.py                       Présent · C — benchmark de la requête partagée, PostGIS jetable
 │   └── RESULTS.md                       Présent · C — mesures réelles, méthode et plans EXPLAIN
-=======
-│       ├── theme.ts                      Présent · Commun, préparé par C — couleurs, espacements, arrondis et typographie
-│       └── theme.test.cjs                Présent · Commun — contrastes et contraintes de présentation
-├── benchmarks/nearest.py                 Prévu · C — mesure dans une base isolée
->>>>>>> pr-13
 └── tests/
     ├── test_step0.py, test_demo_24h.py    E · Commun — tests isolés existants
     ├── fixtures/osm-small.json           E · A — import OSM fictif
     ├── test_api.py                       Socle · Commun — API sans infrastructure
     ├── test_pharmacies.py                Prévu · A — filtres HTTP
-    ├── test_confirmations.py             Prévu · B — messages et traitement
-    ├── test_coverage.py                  Prévu · B — couverture
+    ├── test_slice_b_api.py               Présent · B — routes et contrats HTTP
+    ├── test_coverage.py                  Présent · B — lignes tuple/dict et géométries
     ├── test_nearest.py                   Présent · C — recherche, comparaison CLI et démo
-<<<<<<< HEAD
-<<<<<<< HEAD
     ├── test_routes.py                    Présent · C — OSRM simulé, vrai transport interdit
-=======
     ├── test_benchmark.py                 Présent · C — garde-fous et comparaison avec/sans GiST
->>>>>>> pr-11
-=======
     ├── test_realistic_demo.py            Présent · A avec C — données fictives et ressources de démo isolées
     ├── fixtures/realistic-osm-small.json Présent · A avec C — JSON OSM entièrement fictif
->>>>>>> pr-12
     └── nearest_environment.py            Présent · C — PostGIS jetable et garde-fous dédiés
 ```
 
@@ -131,9 +130,9 @@ Les dépendances, caches et exports générés restent ignorés par Git.
 - **A** : le composant des filtres va dans
   `mobile/src/features/duty/DutyFilters.tsx`, son endpoint dans
   `backend/features/pharmacies.py`. Le simulateur et l'import restent dans `load/`.
-- **B** : les boutons vont dans `mobile/src/features/confirmations/`, la réception
-  HTTP et la production Kafka dans `backend/features/confirmations.py`, le
-  consommateur autonome dans `load/confirmations_consumer.py`.
+- **B** : les composants vont dans `mobile/src/features/confirmations/`, les routes
+  dans `backend/features/confirmations.py` et `backend/features/coverage.py`, le
+  consommateur autonome dans `confirm/consumer.py`.
 - **C** : la fiche va dans `mobile/src/features/nearest/PharmacyCard.tsx`, la
   recherche HTTP dans `backend/features/nearest.py`, la mesure dans `benchmarks/`.
 
@@ -189,7 +188,10 @@ Toute nouvelle recherche efface l'ancien résultat ; un échec le laisse effacé
 La session bloque les requêtes simultanées ; l'accueil bloque aussi les doubles
 ouvertures de route et utilise `navigate`. Ne pas transporter
 les objets complets dans l'URL. Un signalement accepté par l'API peut encore être
-en attente de traitement Kafka : B et l'écran doivent distinguer ces états.
+en attente de traitement Kafka : le composant distingue l'envoi accepté de l'état lu
+après rafraîchissement. Les écrans `status.tsx` et `coverage.tsx` donnent accès à la
+liste des pharmacies, aux rapports récents et à la carte ; ils utilisent le client
+HTTP commun et rafraîchissent les données toutes les cinq secondes.
 
 La distance PostGIS est géographique, pas une distance routière. c3 demande
 séparément distance, durée et géométrie à OSRM, sans calcul de temps depuis une
@@ -245,7 +247,6 @@ OpenStreetMap/OSRM et lien Corriger la carte restent lisibles et sans positions.
 Les nouveaux tests utilisent un transport OSRM simulé, avec interdiction réseau,
 et les anciens tests mobiles simulent aussi le nouveau calcul automatique.
 
-<<<<<<< HEAD
 Le benchmark `benchmarks/nearest.py` réutilise `tests/nearest_environment.py`
 sans le modifier. Il crée un projet PostGIS tmpfs possédé, ignore la configuration
 personnelle de connexion et vérifie le conteneur, son port et la connexion avant
@@ -256,7 +257,7 @@ Seul `pharmacies_geom_idx` est supprimé puis recréé dans cette base jetable, 
 ANALYZE après chargement et changement d'index. Les autres index restent intacts.
 Le rapport distingue temps client et exécution serveur, cache chaud et utilisation
 réelle de l'index. Sa génération attend la réussite des contrôles et du nettoyage.
-=======
+
 ## Style mobile commun
 
 `mobile/src/theme.ts` contient uniquement des constantes de couleurs,
@@ -321,7 +322,6 @@ et au maximum disponible, noms/adresses/liens longs, tous les états, défilemen
 complet, cibles tactiles, TalkBack/VoiceOver et repères sur fonds de carte variés.
 Utiliser les données fictives de la démo isolée et ne lancer aucun appel réel.
 Le mode sombre et l'arabe/RTL restent dans l'étape e, sans activation ici.
->>>>>>> pr-13
 
 ## Fichiers partagés et pull requests
 
@@ -330,8 +330,10 @@ API, les dépendances et leur verrouillage, les modules communs, Compose ou les
 documents de référence. Faire de petites pull requests et demander une relecture.
 Coordonner les mises à jour de versions pour limiter les conflits Git.
 
-Ne pas déplacer les scripts `load/`, les tests, les SQL ou les démos sans accord :
-leurs chemins sont utilisés par les commandes, les tests et leurs garde-fous.
+Les chemins racine `confirm/` et `zones/` regroupent les consommateurs et calculs
+de Slice B ; les commandes correspondantes sont documentées dans
+`docs/slice-b.md`. Ne pas déplacer les scripts `load/`, les SQL ou les démos sans
+accord : leurs chemins sont utilisés par les commandes, les tests et leurs garde-fous.
 La configuration personnelle reste dans les fichiers ignorés. Les variables
 `EXPO_PUBLIC_*` sont visibles dans l'application : aucun secret dedans.
 
@@ -358,13 +360,11 @@ fait séparément, avec conservation des données ; suivre le README.
 ## Changer cette architecture
 
 Discuter le changement avec l'équipe et mettre à jour ce document dans la même
-pull request. Le backend contient `/health` et l'API nearest (étape a de C).
-Le mobile appelle nearest et affiche une première fiche à position actuelle
-ou de démo explicite, avec des états de localisation, chargement, résultat vide
-et erreurs distinctes. c1 ajoute Appeler et Naviguer ; c2 ajoute la carte du résultat ;
-c3 ajoute le trajet voiture OSRM indépendant et son repli à vol d'oiseau.
-Carte d'accueil, partage, confirmation, filtre mobile, traduction et thème sombre
-restent prévus pour la suite.
+pull request. L'API commune regroupe `/health`, nearest, le trajet OSRM, les
+confirmations, l'état des pharmacies et la couverture. L'application Expo Router
+contient l'accueil, le résultat, l'état des pharmacies et la carte de couverture.
+Les confirmations sont disponibles depuis la fiche nearest et l'écran de statut.
+Le thème, le client HTTP, les dépendances et la navigation restent partagés.
 Les fichiers communs concernés par b2 sont le hook `useLocation` et son test,
 l'accueil, la configuration Expo, les dépendances/verrouillage et la documentation.
 La dépendance ajoutée pour b2 est `expo-location`, installée avec Expo ;

@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Link, useFocusEffect, useRouter } from 'expo-router';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useNearest } from '../features/nearest/useNearest';
@@ -51,6 +51,18 @@ export default function HomeScreen() {
         >
           <Text style={[styles.secondaryText, loading && styles.disabledText]}>Utiliser la position de démo</Text>
         </Pressable>
+        <View style={styles.featureLinks}>
+          <Link href="/status" asChild>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.featureLink, pressed && styles.secondaryPressed]}>
+              <Text style={styles.featureLinkText}>Voir les pharmacies ouvertes et signaler leur état</Text>
+            </Pressable>
+          </Link>
+          <Link href="/coverage" asChild>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.featureLink, pressed && styles.secondaryPressed]}>
+              <Text style={styles.featureLinkText}>Afficher la carte de couverture</Text>
+            </Pressable>
+          </Link>
+        </View>
         <Text style={styles.footnote}>Distances à vol d’oiseau · localisation uniquement à votre demande</Text>
       </ScrollView>
     </SafeAreaView>
@@ -74,5 +86,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.control, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.surface },
   secondaryPressed: { backgroundColor: colors.primarySoft },
   secondaryText: { ...typography.action, color: colors.primary, textAlign: 'center', flexShrink: 1, maxWidth: '100%' },
+  featureLinks: { gap: spacing.sm },
+  featureLink: { minHeight: 48, padding: spacing.md, borderRadius: radii.control,
+    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, justifyContent: 'center' },
+  featureLinkText: { ...typography.caption, color: colors.primary, textAlign: 'center' },
   footnote: { ...typography.caption, color: colors.secondaryText, textAlign: 'center' },
 });

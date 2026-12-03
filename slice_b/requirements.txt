@@ -1,4 +1,0 @@
-confluent-kafka
-psycopg[binary]
-fastapi
-uvicorn

@@ -1,8 +1,9 @@
 # Night Pharmacy Finder
 
 Une API FastAPI et une application mobile React Native, Expo et TypeScript pour
-les trois slices. L'API propose `GET /health` et la recherche nearest de la
-Slice C. Le mobile recherche depuis la position actuelle, demandée au clic,
+les trois slices. L'API propose `GET /health`, la recherche nearest et les trajets
+de la Slice C, ainsi que les confirmations et la couverture de la Slice B. Le
+mobile recherche depuis la position actuelle, demandée au clic,
 ou depuis une position de démo choisie explicitement. Il affiche la première
 pharmacie et conserve jusqu'à trois résultats en mémoire. c1 ajoute l'ouverture
 du composeur et d'un itinéraire externe Google Maps ; c2 ajoute une carte d'aperçu
@@ -49,6 +50,12 @@ python -m venv .venv
 La recherche est décrite ci-dessous. Les endpoints `/docs` et `/openapi.json`
 restent désactivés.
 Arrêter ce processus avec Ctrl+C.
+
+La Slice B est intégrée à cette même API : `POST /confirmations`,
+`GET /open-now`, `GET /confirmations/recent` et `GET /coverage`. Son écran
+**État des pharmacies** et sa carte **Couverture de garde** sont accessibles
+depuis l'accueil mobile. La documentation détaillée est dans
+[docs/slice-b.md](docs/slice-b.md).
 
 Terminal 2, mobile :
 
@@ -118,6 +125,8 @@ Depuis la racine :
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_api.py -v
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_routes.py -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_slice_b_api.py -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_coverage.py -v
 .\.venv\Scripts\python.exe -m pip check
 ```
 
@@ -127,7 +136,7 @@ Depuis `mobile/` :
 npm run typecheck
 npm run check:expo
 npx expo-doctor
-node --test src/features/nearest/nearest.test.cjs src/hooks/useLocation.test.cjs src/features/nearest/externalActions.test.cjs src/components/mapGeometry.test.cjs src/features/nearest/route.test.cjs
+node --test src/features/confirmations/confirmations.test.cjs src/features/nearest/nearest.test.cjs src/hooks/useLocation.test.cjs src/features/nearest/externalActions.test.cjs src/components/mapGeometry.test.cjs src/features/nearest/route.test.cjs
 npx expo export --platform android --output-dir .expo/c3-android --max-workers 2
 ```
 
@@ -769,7 +778,6 @@ conservé du main n'est pas en lecture seule, alors que leur garde-fou exige
 avant la création des services. Ne pas désactiver ou contourner ce contrôle ; un arrêt
 à cet endroit ne valide ni le seed, ni les filtres, ni le flux Kafka.
 
-<<<<<<< HEAD
 ## Benchmark PostGIS — données fictives, base jetable
 
 Depuis la racine, avec Docker disponible et les dépendances Python déjà installées :
@@ -826,7 +834,6 @@ chauds : aucun cache système n'est vidé, aucun service existant n'est redémar
 L'ordre fixe (avec index, puis sans), le tmpfs et les données uniformes limitent
 la portée des chiffres. Un index présent peut ne pas être utilisé : le rapport
 le précise, sans forcer le planificateur ni reproduire les chiffres illustratifs du brief.
-=======
 ## Démonstration OSM Casablanca–Mohammédia
 
 Le [guide de la démo réaliste](docs/demo-realistic.md) décrit le projet Docker
@@ -838,8 +845,6 @@ Les fichiers OSM réels restent locaux et ignorés par Git. Les numéros import�
 sont potentiellement réels : **ne jamais appeler pendant les tests**.
 La provenance visible reste à décider en équipe ; ce lot ne modifie ni l'API,
 ni le mobile, ni les SQL historiques. Aucun téléchargement réel n'est automatique.
->>>>>>> pr-12
-
 ## Configuration minimale Expo
 
 Le projet suit l'installation manuelle officielle d'Expo Router, sans exemples

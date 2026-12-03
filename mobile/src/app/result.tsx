@@ -11,6 +11,7 @@ import { PharmacyMap } from '../components/PharmacyMap';
 import { RouteDetails } from '../features/nearest/RouteDetails';
 import { positionsFromGeoJson } from '../components/mapGeometry';
 import { colors, radii, spacing, typography } from '../theme';
+import { ConfirmationPanel } from '../features/confirmations/ConfirmationPanel';
 
 export default function ResultScreen() {
   const router = useRouter();
@@ -53,6 +54,7 @@ export default function ResultScreen() {
           <>
             <PharmacyCard pharmacy={first} route={state.route.data} />
             <RouteDetails route={state.route} onRetry={retryRoute} />
+            <ConfirmationPanel pharmacyId={first.id} />
             <PharmacyMap origin={state.origin} pharmacy={first} pharmacyName={first.name} source={state.source}
               routeCoordinates={routeCoordinates} />
           </>

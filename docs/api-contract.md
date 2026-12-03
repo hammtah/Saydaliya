@@ -66,7 +66,30 @@ Le délai total peut aussi dépendre de la résolution DNS et du réseau.
 Valider une évolution de ce contrat en équipe, et mettre à jour ce document
 dans la même pull request que les endpoints/types concernés.
 
-<<<<<<< HEAD
+## Slice B — confirmations et couverture
+
+Ces endpoints sont montés sur l'API commune et utilisent `v_open_now` pour
+conserver la définition partagée de « ouverte maintenant ».
+
+| Méthode et chemin | Règle |
+|---|---|
+| `POST /confirmations` | JSON `{ "pharmacy_id": 1, "status": "open" }`, `pharmacy_id` entier positif et statut `open` ou `closed`. Vérifie l'existence de la pharmacie et publie le message à Kafka. |
+| `GET /open-now` | Liste les pharmacies de `v_open_now`, avec `last_status`, `last_confirmed_at` et `minutes_ago`. |
+| `GET /confirmations/recent?limit=8` | Signalements les plus récents, `limit` entre 1 et 50, défaut 10. |
+| `GET /coverage?radius_km=3` | Zones GeoJSON et pourcentages, rayon entre 0,5 et 10 km, défaut 3 km. |
+
+`POST /confirmations` répond **202 Accepted** avec `event_id` et `status` après
+acceptation par Kafka. L'écriture PostgreSQL est asynchrone ; une réponse 202 ne
+garantit pas que le consommateur a déjà traité le message. Une pharmacie inconnue
+retourne 404, une entrée invalide 422 et un service indisponible 503. Les détails
+internes de PostgreSQL/Kafka ne sont pas renvoyés au client.
+
+`/open-now` et `/coverage` lisent PostgreSQL directement et ne passent pas par
+Kafka. Les signalements fermés récents sont exclus par `v_open_now`, selon les
+règles de [data-contract.md](data-contract.md). Les écrans mobile `status` et
+`coverage` utilisent ces endpoints ; le résultat nearest peut publier un
+signalement pour sa pharmacie affichée.
+
 ## POST /api/routes/driving — c3
 
 Endpoint indépendant : aucun accès PostgreSQL/Kafka, aucun appel OSRM depuis
@@ -165,7 +188,6 @@ Usage public raisonnable, non commercial, maximum 1 requête/s, sans garantie
 de disponibilité, latence ou fraîcheur des données. Aucun compte, clé ou paiement
 n'est créé par le projet. La page détaillée FOSSGIS en allemand était protégée
 contre l'accès automatisé ; son résumé officiel et le wiki OSRM sont accessibles.
-=======
 ## Démonstration OSM : provenance encore à décider
 
 Le lot de données décrit dans [demo-realistic.md](demo-realistic.md) ne modifie
@@ -175,4 +197,3 @@ gardes vérifiées. Le futur choix oppose un réglage serveur de démo globale
 (recommandé pour cette base dédiée) à une provenance dérivée en base par une
 nouvelle migration. Le format HTTP, les tests et l'indication mobile seront
 validés ensemble dans une étape ultérieure ; aucun champ anticipé ici.
->>>>>>> pr-12

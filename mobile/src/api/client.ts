@@ -1,4 +1,7 @@
-import type { HealthResponse, NearestPharmacy, Position, RouteResponse } from './types';
+import type {
+  ConfirmationStatus, CoverageGeometry, CoverageResponse, HealthResponse, NearestPharmacy,
+  OpenPharmacy, Position, RecentConfirmation, RouteResponse,
+} from './types';
 
 export const REQUEST_TIMEOUT_MS = 8000;
 export const ROUTE_TIMEOUT_MS = 5000;
@@ -145,4 +148,99 @@ export async function getDrivingRoute(origin: Position, destination: Position, s
     throw new ApiError('invalid_response');
   }
   return value as RouteResponse;
+}
+
+function isConfirmationStatus(value: unknown): value is ConfirmationStatus {
+  return value === 'open' || value === 'closed';
+}
+
+function isOpenPharmacy(value: unknown): value is OpenPharmacy {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return Number.isInteger(row.id) && typeof row.name === 'string' && typeof row.address === 'string'
+    && (row.phone === null || typeof row.phone === 'string')
+    && (row.last_status === null || isConfirmationStatus(row.last_status))
+    && (row.minutes_ago === null || (typeof row.minutes_ago === 'number'
+      && Number.isFinite(row.minutes_ago) && row.minutes_ago >= 0));
+}
+
+export async function getOpenNow(signal?: AbortSignal): Promise<OpenPharmacy[]> {
+  const body = await requestJson('/open-now', signal);
+  if (!Array.isArray(body) || !body.every(isOpenPharmacy)) throw new ApiError('invalid_response');
+  return body;
+}
+
+function isRecentConfirmation(value: unknown): value is RecentConfirmation {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return Number.isInteger(row.id) && typeof row.name === 'string' && isConfirmationStatus(row.status)
+    && typeof row.minutes_ago === 'number' && Number.isFinite(row.minutes_ago) && row.minutes_ago >= 0;
+}
+
+export async function getRecentConfirmations(limit = 8, signal?: AbortSignal): Promise<RecentConfirmation[]> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  const body = await requestJson(`/confirmations/recent?${query.toString()}`, signal);
+  if (!Array.isArray(body) || !body.every(isRecentConfirmation)) throw new ApiError('invalid_response');
+  return body;
+}
+
+export async function sendConfirmation(pharmacyId: number, status: ConfirmationStatus,
+  signal?: AbortSignal): Promise<{ event_id: string; status: ConfirmationStatus }> {
+  const body = await requestJson('/confirmations', signal, {
+    body: { pharmacy_id: pharmacyId, status }, timeout: REQUEST_TIMEOUT_MS,
+  });
+  if (!body || typeof body !== 'object') throw new ApiError('invalid_response');
+  const row = body as Record<string, unknown>;
+  if (typeof row.event_id !== 'string' || !isConfirmationStatus(row.status)) throw new ApiError('invalid_response');
+  return { event_id: row.event_id, status: row.status };
+}
+
+function isPosition(value: unknown): value is [number, number] {
+  if (!Array.isArray(value) || value.length !== 2) return false;
+  const [longitude, latitude] = value;
+  return typeof longitude === 'number' && Number.isFinite(longitude) && Math.abs(longitude) <= 180
+    && typeof latitude === 'number' && Number.isFinite(latitude) && Math.abs(latitude) <= 90;
+}
+
+function isPolygonCoordinates(value: unknown): value is number[][][] {
+  return Array.isArray(value) && value.length > 0
+    && value.every((ring) => Array.isArray(ring) && ring.length >= 4 && ring.every(isPosition));
+}
+
+function isMultiPolygonCoordinates(value: unknown): value is number[][][][] {
+  return Array.isArray(value) && value.length > 0 && value.every(isPolygonCoordinates);
+}
+
+function isCoverageGeometry(value: unknown): value is CoverageGeometry {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (row.type === 'Polygon' && isPolygonCoordinates(row.coordinates))
+    || (row.type === 'MultiPolygon' && isMultiPolygonCoordinates(row.coordinates));
+}
+
+function isCoverageResponse(value: unknown): value is CoverageResponse {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.radius_m === 'number' && Number.isFinite(row.radius_m) && row.radius_m > 0
+    && Number.isInteger(row.open_count) && Number(row.open_count) >= 0
+    && typeof row.covered_pct === 'number' && Number.isFinite(row.covered_pct)
+    && row.covered_pct >= 0 && row.covered_pct <= 100
+    && typeof row.uncovered_pct === 'number' && Number.isFinite(row.uncovered_pct)
+    && row.uncovered_pct >= 0 && row.uncovered_pct <= 100
+    && (row.covered === null || isCoverageGeometry(row.covered))
+    && (row.uncovered === null || isCoverageGeometry(row.uncovered))
+    && Array.isArray(row.open_pharmacies) && row.open_pharmacies.every((item) => {
+      if (!item || typeof item !== 'object') return false;
+      const pharmacy = item as Record<string, unknown>;
+      return Number.isInteger(pharmacy.id) && typeof pharmacy.name === 'string'
+        && typeof pharmacy.lat === 'number' && Number.isFinite(pharmacy.lat) && Math.abs(pharmacy.lat) <= 90
+        && typeof pharmacy.lon === 'number' && Number.isFinite(pharmacy.lon) && Math.abs(pharmacy.lon) <= 180;
+    });
+}
+
+export async function getCoverage(radiusKm = 3, signal?: AbortSignal): Promise<CoverageResponse> {
+  const query = new URLSearchParams({ radius_km: String(radiusKm) });
+  const body = await requestJson(`/coverage?${query.toString()}`, signal);
+  if (!isCoverageResponse(body)) throw new ApiError('invalid_response');
+  return body;
 }

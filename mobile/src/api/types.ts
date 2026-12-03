@@ -26,3 +26,35 @@ export type NearestPharmacy = {
   last_status: 'open' | 'closed' | null;
   last_confirmed_at: string | null;
 };
+
+export type ConfirmationStatus = 'open' | 'closed';
+
+export type OpenPharmacy = {
+  id: number;
+  name: string;
+  address: string;
+  phone: string | null;
+  last_status: ConfirmationStatus | null;
+  minutes_ago: number | null;
+};
+
+export type RecentConfirmation = {
+  id: number;
+  name: string;
+  status: ConfirmationStatus;
+  minutes_ago: number;
+};
+
+export type CoverageGeometry =
+  | { type: 'Polygon'; coordinates: number[][][] }
+  | { type: 'MultiPolygon'; coordinates: number[][][][] };
+
+export type CoverageResponse = {
+  radius_m: number;
+  open_count: number;
+  covered_pct: number;
+  uncovered_pct: number;
+  covered: CoverageGeometry | null;
+  uncovered: CoverageGeometry | null;
+  open_pharmacies: { id: number; name: string; lat: number; lon: number }[];
+};
