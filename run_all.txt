@@ -2,6 +2,11 @@
 2. copy .env.example to .env.local (in the mobile folder)
 3. add your ip address to .env.local
 4. run npm start (for expo go) after npm ci
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+docker compose up
+##export DATABASE_URL="postgresql://pharma:pharma@localhost:5432/pharmacy"
 
 
 .venv/bin/python -B demo/realistic.py start
@@ -30,3 +35,5 @@ export DATABASE_URL='postgresql://demo:demo@127.0.0.1:55432/pharmacy_demo'
 
 .venv/bin/python -m uvicorn backend.main:app \
   --host 0.0.0.0 --port 8001 --no-access-log
+
+  npm start -- --clear
