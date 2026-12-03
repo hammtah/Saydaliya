@@ -769,6 +769,63 @@ conservé du main n'est pas en lecture seule, alors que leur garde-fou exige
 avant la création des services. Ne pas désactiver ou contourner ce contrôle ; un arrêt
 à cet endroit ne valide ni le seed, ni les filtres, ni le flux Kafka.
 
+## Benchmark PostGIS — données fictives, base jetable
+
+Depuis la racine, avec Docker disponible et les dépendances Python déjà installées :
+
+```powershell
+# Tests unitaires, puis intégration dans son propre PostGIS isolé
+.\.venv\Scripts\python.exe -B tests/test_benchmark.py
+.\.venv\Scripts\python.exe -B tests/test_benchmark.py --integration
+# Mesure complète : 1 000, 10 000 et 100 000 pharmacies, taux actifs 5 % et 50 %
+.\.venv\Scripts\python.exe -B benchmarks/nearest.py
+# Essai plus court, qui remplace également le rapport par ses propres mesures
+.\.venv\Scripts\python.exe -B benchmarks/nearest.py --sizes 1000 --warmup 1 --repeats 3
+```
+
+Sous Linux, utiliser `.venv/bin/python` à la place du chemin Windows.
+Le script affiche les mesures et écrit [benchmarks/RESULTS.md](benchmarks/RESULTS.md)
+**seulement après réussite du nettoyage**. Ce rapport contient la commande exacte,
+la date UTC, la machine, les versions PostgreSQL/PostGIS et les plans
+`EXPLAIN (ANALYZE, BUFFERS)`. Un essai court remplace le rapport complet : vérifier
+son périmètre avant de le partager. Un échec laisse le rapport précédent intact
+et se termine avec un code non nul ; ses anciens chiffres ne valident pas l'essai échoué.
+
+Le benchmark crée un projet unique `pharmacy-nearest-test-<12 caractères hex>`
+avec l'environnement protégé existant : PostGIS en tmpfs, port dynamique sur
+127.0.0.1, aucun montage, volume persistant ou Kafka. Il ignore `DATABASE_URL`,
+les variables `PG*` et `COMPOSE_*` héritées, n'accepte aucune URL de connexion,
+et ne touche pas à la base ou aux conteneurs de développement. Il vérifie les
+étiquettes de propriété, le port du conteneur et l'identité de la connexion avant
+les écritures. Le retrait de `pharmacies_geom_idx` est réservé à cette base.
+L'index est recréé ; les autres index ne sont jamais supprimés. Le nettoyage
+vérifie la conservation des conteneurs, réseaux et volumes préexistants.
+Ne pas interrompre brutalement Docker pendant l'essai : un échec de nettoyage
+est signalé et peut laisser ses ressources jetables à examiner.
+
+Les positions et les pharmacies sont **entièrement fictives**, avec une graine
+fixe configurable (`--seed`, valeur par défaut 240024). À chaque taille, deux
+scénarios : 5 % ou 50 % de pharmacies de garde, dont la moitié en garde de 24 h
+et l'autre de 12 h ; 20 % supplémentaires ont une garde expirée, les autres
+n'ont pas de garde. Aucun signalement ni vrai téléphone. Les gardes actives
+restent valides au moins six heures et la comparaison est limitée à dix minutes :
+`now()` n'est pas figé et la vue n'est pas modifiée.
+
+La **vraie requête partagée**, avec les mêmes fragments que l'API, est testée
+pour trois positions, les filtres `open` et `24h`, limite 3. ANALYZE après
+chargement et après chaque changement d'index, échauffement, puis sept
+répétitions par cas par défaut. Les données et positions sont identiques avec
+et sans GiST ; les résultats sont comparés dans l'ordre, à distance égale près.
+
+Le **temps client** inclut `execute + fetchall`, la planification et les échanges
+avec Docker. Le **temps serveur** est `Execution Time` d'un EXPLAIN distinct,
+avec son coût d'instrumentation, sans transport ni temps de planification.
+Les tableaux donnent médiane, minimum et maximum séparément. Les caches sont
+chauds : aucun cache système n'est vidé, aucun service existant n'est redémarré.
+L'ordre fixe (avec index, puis sans), le tmpfs et les données uniformes limitent
+la portée des chiffres. Un index présent peut ne pas être utilisé : le rapport
+le précise, sans forcer le planificateur ni reproduire les chiffres illustratifs du brief.
+
 ## Configuration minimale Expo
 
 Le projet suit l'installation manuelle officielle d'Expo Router, sans exemples

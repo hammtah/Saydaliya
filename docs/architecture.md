@@ -88,7 +88,9 @@ Pharmacy-Garden/
 │       ├── i18n.ts                       Prévu · Commun, préparé par C — langue et RTL
 │       ├── locales/fr.json, ar.json      Prévu · Commun, préparé par C — traductions
 │       └── theme.ts                      Prévu · Commun, préparé par C — clair/sombre
-├── benchmarks/nearest.py                 Prévu · C — mesure dans une base isolée
+├── benchmarks/
+│   ├── nearest.py                       Présent · C — benchmark de la requête partagée, PostGIS jetable
+│   └── RESULTS.md                       Présent · C — mesures réelles, méthode et plans EXPLAIN
 └── tests/
     ├── test_step0.py, test_demo_24h.py    E · Commun — tests isolés existants
     ├── fixtures/osm-small.json           E · A — import OSM fictif
@@ -97,7 +99,11 @@ Pharmacy-Garden/
     ├── test_confirmations.py             Prévu · B — messages et traitement
     ├── test_coverage.py                  Prévu · B — couverture
     ├── test_nearest.py                   Présent · C — recherche, comparaison CLI et démo
+<<<<<<< HEAD
     ├── test_routes.py                    Présent · C — OSRM simulé, vrai transport interdit
+=======
+    ├── test_benchmark.py                 Présent · C — garde-fous et comparaison avec/sans GiST
+>>>>>>> pr-11
     └── nearest_environment.py            Présent · C — PostGIS jetable et garde-fous dédiés
 ```
 
@@ -223,6 +229,17 @@ cette conservation tierce est documentée et annoncée dans l'app. Attributions
 OpenStreetMap/OSRM et lien Corriger la carte restent lisibles et sans positions.
 Les nouveaux tests utilisent un transport OSRM simulé, avec interdiction réseau,
 et les anciens tests mobiles simulent aussi le nouveau calcul automatique.
+
+Le benchmark `benchmarks/nearest.py` réutilise `tests/nearest_environment.py`
+sans le modifier. Il crée un projet PostGIS tmpfs possédé, ignore la configuration
+personnelle de connexion et vérifie le conteneur, son port et la connexion avant
+chaque opération d'écriture. Il lit `queries/nearest.sql` avec les mêmes fragments
+que l'API, sans modifier cette requête ni `v_open_now`. Les gardes fictives gardent
+une marge de plusieurs heures ; chaque comparaison est limitée à dix minutes.
+Seul `pharmacies_geom_idx` est supprimé puis recréé dans cette base jetable, avec
+ANALYZE après chargement et changement d'index. Les autres index restent intacts.
+Le rapport distingue temps client et exécution serveur, cache chaud et utilisation
+réelle de l'index. Sa génération attend la réussite des contrôles et du nettoyage.
 
 ## Fichiers partagés et pull requests
 
