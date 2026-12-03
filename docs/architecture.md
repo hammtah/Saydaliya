@@ -23,10 +23,14 @@ Pharmacy-Garden/
 │   ├── saydaliya.md                      E · Commun — brief et fonctionnalités
 │   ├── data-contract.md                  E · Commun — tables, vue et messages
 │   ├── architecture.md                   Socle · Commun — cette référence
-│   └── api-contract.md                   Présent · Commun — endpoints et JSON convenus
+│   ├── api-contract.md                   Présent · Commun — endpoints et JSON convenus
+│   └── demo-realistic.md                 Présent · A avec C — procédures de démo et décisions restantes
 ├── sql/01_... à 07_...                   E · Commun — SQL historiques, inchangés
 │   └── prochains SQL numérotés           Prévu · Slice concernée — évolutions annoncées
-├── demo/add_24h.sql, remove_24h.sql       E · Commun — démonstration contrôlée
+├── demo/
+│   ├── add_24h.sql, remove_24h.sql       E · Commun — démonstration contrôlée
+│   ├── realistic.py                     Présent · A avec C — pilote de démo isolée, OSM et calendrier simulé
+│   └── compose.realistic.yml            Présent · A avec C — PostGIS/Kafka dédiés, sans seed
 ├── queries/nearest.sql                   Présent · Commun, préparé par C — requête API/CLI
 ├── load/
 │   ├── import_osm.py                     E · A — import des pharmacies OSM
@@ -100,10 +104,15 @@ Pharmacy-Garden/
     ├── test_coverage.py                  Prévu · B — couverture
     ├── test_nearest.py                   Présent · C — recherche, comparaison CLI et démo
 <<<<<<< HEAD
+<<<<<<< HEAD
     ├── test_routes.py                    Présent · C — OSRM simulé, vrai transport interdit
 =======
     ├── test_benchmark.py                 Présent · C — garde-fous et comparaison avec/sans GiST
 >>>>>>> pr-11
+=======
+    ├── test_realistic_demo.py            Présent · A avec C — données fictives et ressources de démo isolées
+    ├── fixtures/realistic-osm-small.json Présent · A avec C — JSON OSM entièrement fictif
+>>>>>>> pr-12
     └── nearest_environment.py            Présent · C — PostGIS jetable et garde-fous dédiés
 ```
 
@@ -254,6 +263,16 @@ La configuration personnelle reste dans les fichiers ignorés. Les variables
 `EXPO_PUBLIC_*` sont visibles dans l'application : aucun secret dedans.
 
 ## Évolutions SQL
+
+La démo OSM est décrite dans [demo-realistic.md](demo-realistic.md). Son pilote
+utilise uniquement 01/03/05/06 sur une base vide dédiée ; jamais 02/04/07 ni le
+Compose habituel. L'import strict reste dans load/import_osm.py ; le pilote
+réutilise duty_message/send du simulateur sans changer le consommateur.
+Les téléchargements datés restent dans .local-demo/, ignoré, sans donnée OSM
+réelle dans Git. Les tests utilisent leur propre projet réservé et un JSON fictif.
+Le calendrier est reproductible par date UTC, couvre trois jours et nécessite
+un renouvellement. Aucun changement de schéma, API ou mobile dans ce lot ;
+provenance et affichage restent à décider avant présentation comme service réel.
 
 1. Annoncer le changement à l'équipe avant de le réaliser.
 2. Convenir du prochain numéro et créer un **nouveau fichier numéroté** dans `sql/`.

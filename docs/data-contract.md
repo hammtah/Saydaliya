@@ -105,6 +105,17 @@ A "Night" filter is postponed until we agree on what "night" means (a duty windo
 The first version has **Open now / 24h**. The meaning of **All** remains a team
 decision; it is not implemented as an alias for Open now.
 
+## Optional OSM demo (simulated duties)
+
+The optional Casablanca–Mohammédia demo uses a separate database and Kafka.
+OSM pharmacy facts are real community data, but every duty in that demo is
+simulated (`source=simulator`); no confirmation is fabricated. The calendar has
+exact 12/24-hour UTC windows, about 8% on duty at each covered instant, with
+integer rounding reported. Its three-day horizon must be renewed. This is not
+an official duty schedule. See [demo-realistic.md](demo-realistic.md).
+No schema/message/view change is introduced by these scripts. The future
+server/demo provenance contract and visible mobile indication remain team decisions.
+
 ## Changing this contract
 
 1. Tell the team before you change a message or a table.

@@ -66,6 +66,7 @@ Le délai total peut aussi dépendre de la résolution DNS et du réseau.
 Valider une évolution de ce contrat en équipe, et mettre à jour ce document
 dans la même pull request que les endpoints/types concernés.
 
+<<<<<<< HEAD
 ## POST /api/routes/driving — c3
 
 Endpoint indépendant : aucun accès PostgreSQL/Kafka, aucun appel OSRM depuis
@@ -164,3 +165,14 @@ Usage public raisonnable, non commercial, maximum 1 requête/s, sans garantie
 de disponibilité, latence ou fraîcheur des données. Aucun compte, clé ou paiement
 n'est créé par le projet. La page détaillée FOSSGIS en allemand était protégée
 contre l'accès automatisé ; son résumé officiel et le wiki OSRM sont accessibles.
+=======
+## Démonstration OSM : provenance encore à décider
+
+Le lot de données décrit dans [demo-realistic.md](demo-realistic.md) ne modifie
+aucun endpoint ni champ HTTP existant. Ses gardes sont simulées ; l'API actuelle
+ne les identifie pas encore dans sa réponse. Ne pas les présenter comme des
+gardes vérifiées. Le futur choix oppose un réglage serveur de démo globale
+(recommandé pour cette base dédiée) à une provenance dérivée en base par une
+nouvelle migration. Le format HTTP, les tests et l'indication mobile seront
+validés ensemble dans une étape ultérieure ; aucun champ anticipé ici.
+>>>>>>> pr-12

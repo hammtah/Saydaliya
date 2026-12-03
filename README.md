@@ -769,6 +769,7 @@ conservé du main n'est pas en lecture seule, alors que leur garde-fou exige
 avant la création des services. Ne pas désactiver ou contourner ce contrôle ; un arrêt
 à cet endroit ne valide ni le seed, ni les filtres, ni le flux Kafka.
 
+<<<<<<< HEAD
 ## Benchmark PostGIS — données fictives, base jetable
 
 Depuis la racine, avec Docker disponible et les dépendances Python déjà installées :
@@ -825,6 +826,19 @@ chauds : aucun cache système n'est vidé, aucun service existant n'est redémar
 L'ordre fixe (avec index, puis sans), le tmpfs et les données uniformes limitent
 la portée des chiffres. Un index présent peut ne pas être utilisé : le rapport
 le précise, sans forcer le planificateur ni reproduire les chiffres illustratifs du brief.
+=======
+## Démonstration OSM Casablanca–Mohammédia
+
+Le [guide de la démo réaliste](docs/demo-realistic.md) décrit le projet Docker
+séparé, l'initialisation sans seeds, le téléchargement OSM unique et explicite,
+le bilan des deux périmètres, l'import, le consommateur et les gardes simulées.
+Il contient les commandes de retrait protégé, de connexion de l'API et d'essai
+avec c1–c3 dans un worktree détaché, ainsi que le budget mémoire et les tests.
+Les fichiers OSM réels restent locaux et ignorés par Git. Les numéros importés
+sont potentiellement réels : **ne jamais appeler pendant les tests**.
+La provenance visible reste à décider en équipe ; ce lot ne modifie ni l'API,
+ni le mobile, ni les SQL historiques. Aucun téléchargement réel n'est automatique.
+>>>>>>> pr-12
 
 ## Configuration minimale Expo
 
