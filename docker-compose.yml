@@ -5,6 +5,8 @@ services:
       POSTGRES_USER: pharma
       POSTGRES_PASSWORD: pharma
       POSTGRES_DB: pharmacy
+      DATABASE_URL: "postgresql://pharma:pharma@localhost:5432/pharmacy"
+      OSRM_BASE_URL: 'https://router.project-osrm.org'
     command: ["postgres", "-c", "timezone=UTC"]
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
