@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { SearchLocation } from './SearchProvider';
+import { colors, radii, spacing, typography } from '../../theme';
 
 export function LocationSummary({ location }: { location: SearchLocation | null }) {
   return (
@@ -26,7 +27,8 @@ export function LocationSummary({ location }: { location: SearchLocation | null 
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 20, backgroundColor: '#ffffff', borderRadius: 16, gap: 8 },
-  title: { fontSize: 15, fontWeight: '600', color: '#233c37' },
-  body: { fontSize: 14, lineHeight: 21, color: '#4c625e' },
+  card: { paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
+    backgroundColor: colors.surface, borderRadius: radii.card, gap: spacing.xs },
+  title: { ...typography.label, color: colors.text },
+  body: { ...typography.caption, color: colors.secondaryText },
 });

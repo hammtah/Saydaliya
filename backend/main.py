@@ -2,7 +2,10 @@
 
 from fastapi import FastAPI
 
+from backend.features.confirmations import router as confirmations_router
+from backend.features.coverage import router as coverage_router
 from backend.features.nearest import router as nearest_router
+from backend.features.routes import router as routes_router
 
 app = FastAPI(
     title="Night Pharmacy Finder",
@@ -11,6 +14,9 @@ app = FastAPI(
     openapi_url=None,
 )
 app.include_router(nearest_router)
+app.include_router(routes_router)
+app.include_router(confirmations_router)
+app.include_router(coverage_router)
 
 
 @app.get("/health")
