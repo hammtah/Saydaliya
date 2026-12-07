@@ -15,6 +15,7 @@ Same pattern as load/consumer.py (Slice A): only the topic, the validation and t
 import json
 import logging
 import os
+import re
 import signal
 import time
 import uuid
@@ -47,13 +48,14 @@ class BadMessage(Exception):
 
 def parse_utc(value, field):
     """Parse '2026-11-20T19:00:00Z'. The contract demands UTC with a trailing Z."""
-    if not isinstance(value, str) or not value.endswith("Z"):
-        raise BadMessage(f"{field} must be an ISO 8601 UTC string ending with Z, got {value!r}")
+    if not isinstance(value, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z", value):
+        raise BadMessage("invalid_timestamp")
     try:
         # fromisoformat does not accept "Z" on every Python version, so swap it for +00:00.
         return datetime.fromisoformat(value[:-1] + "+00:00").astimezone(timezone.utc)
     except ValueError:
-        raise BadMessage(f"{field} is not a valid timestamp: {value!r}")
+        raise BadMessage("invalid_timestamp") from None
 
 
 def parse_event_id(value):
@@ -63,40 +65,42 @@ def parse_event_id(value):
             return uuid.UUID(value)
         except ValueError:
             pass
-    raise BadMessage(f"event_id must be a UUID string, got {value!r}")
+    raise BadMessage("invalid_event_id")
 
 
 def validate(raw_value, now=None):
     """Turn the raw bytes of a Kafka message into a clean dict, or raise BadMessage."""
-    if raw_value is None:
-        raise BadMessage("empty message")
+    if not isinstance(raw_value, bytes) or not raw_value:
+        raise BadMessage("invalid_payload")
 
     try:
         data = json.loads(raw_value.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BadMessage(f"not valid UTF-8 JSON: {exc}")
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise BadMessage("invalid_json") from None
 
     if not isinstance(data, dict):
-        raise BadMessage(f"expected a JSON object, got {type(data).__name__}")
+        raise BadMessage("invalid_object")
 
     missing = {"event_id", "pharmacy_id", "status", "confirmed_at"} - data.keys()
     if missing:
-        raise BadMessage(f"missing fields: {sorted(missing)}")
+        raise BadMessage("missing_fields")
 
     event_id = parse_event_id(data["event_id"])
 
     pharmacy_id = data["pharmacy_id"]
     # bool is a subclass of int in Python, so True would sneak through without this check.
-    if not isinstance(pharmacy_id, int) or isinstance(pharmacy_id, bool):
-        raise BadMessage(f"pharmacy_id must be an integer, got {pharmacy_id!r}")
+    # Match the PostgreSQL INT range, including existing negative demo IDs.
+    # Existence is enforced by the FK; booleans and out-of-range IDs are invalid.
+    if type(pharmacy_id) is not int or not -(2**31) <= pharmacy_id < 2**31:
+        raise BadMessage("invalid_pharmacy_id")
 
-    if data["status"] not in ALLOWED_STATUSES:
-        raise BadMessage(f"status must be one of {sorted(ALLOWED_STATUSES)}, got {data['status']!r}")
+    if not isinstance(data["status"], str) or data["status"] not in ALLOWED_STATUSES:
+        raise BadMessage("invalid_status")
 
     confirmed_at = parse_utc(data["confirmed_at"], "confirmed_at")
     now = now or datetime.now(timezone.utc)
     if confirmed_at > now + MAX_FUTURE:
-        raise BadMessage(f"confirmed_at is in the future: {data['confirmed_at']!r}")
+        raise BadMessage("future_timestamp")
 
     return {
         "event_id": event_id,
@@ -141,21 +145,21 @@ def handle(msg, conn):
     """
     import psycopg
 
-    where = f"partition={msg.partition()} offset={msg.offset()} key={msg.key()!r}"
+    # Kafka keys/payloads/exceptions are untrusted and can contain private data.
+    where = f"topic={TOPIC} partition={msg.partition()} offset={msg.offset()}"
     try:
         row = validate(msg.value())
         cur = conn.execute(INSERT_SQL, row)
         if cur.rowcount == 0:
-            log.info("ignored %s: event %s was already stored (duplicate)", where, row["event_id"])
+            log.info("IGNORED %s: duplicate_event", where)
         else:
-            log.info("stored  %s -> pharmacy %s reported %s at %s",
-                     where, row["pharmacy_id"], row["status"], row["confirmed_at"].isoformat())
+            log.info("STORED %s", where)
     except BadMessage as exc:
-        log.warning("SKIPPED %s: %s | raw=%r", where, exc, msg.value())
+        log.warning("SKIPPED %s: %s", where, exc)
     except psycopg.errors.ForeignKeyViolation:
         # The contract says pharmacy_id must exist. The database enforces it for us,
         # so we do not need a separate SELECT: we just handle the refusal.
-        log.warning("SKIPPED %s: pharmacy_id does not exist | raw=%r", where, msg.value())
+        log.warning("SKIPPED %s: unknown_pharmacy", where)
 
 
 def main():
@@ -177,8 +181,8 @@ def main():
         "enable.auto.commit": False,
     })
     consumer.subscribe([TOPIC])
-    conn = connect_db()
-    log.info("Consuming %r as group %r (Ctrl+C to stop)", TOPIC, GROUP_ID)
+    conn = None
+    log.info("Consuming topic=%s (Ctrl+C to stop)", TOPIC)
 
     try:
         while running:
@@ -187,30 +191,31 @@ def main():
                 continue
             if msg.error():
                 if msg.error().code() != KafkaError._PARTITION_EOF:
-                    log.error("Kafka error: %s", msg.error())
+                    log.error("Kafka message unavailable")
                 continue
 
             # Retry the SAME message until the database accepts it or we are told to stop.
             while running:
                 try:
+                    if conn is None or conn.closed:
+                        conn = connect_db()
                     handle(msg, conn)
                     # Done (stored, duplicate or skipped as bad): move past this message.
                     # Skipped messages are committed too, otherwise a bad message would
                     # be replayed forever after every restart.
                     consumer.commit(message=msg, asynchronous=False)
                     break
-                except psycopg.OperationalError as exc:
-                    log.error("Database unavailable (%s). Retrying in 3 s, offset NOT committed.", exc)
-                    time.sleep(3)
-                    try:
+                except psycopg.OperationalError:
+                    log.error("Database unavailable; retrying in 3 s, offset NOT committed")
+                    if conn is not None:
                         conn.close()
-                        conn = connect_db()
-                    except psycopg.OperationalError:
-                        pass
+                    conn = None
+                    time.sleep(3)
     finally:
         log.info("Shutting down.")
         consumer.close()  # leaves the group cleanly so partitions are reassigned quickly
-        conn.close()
+        if conn is not None:
+            conn.close()
 
 
 if __name__ == "__main__":
