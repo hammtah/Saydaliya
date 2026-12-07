@@ -521,6 +521,50 @@ class DemoProject:
                 "KAFKA_BOOTSTRAP":broker, "GROUP_ID":self.project+"-consumer",
                 "PYTHONDONTWRITEBYTECODE":"1", "PYTHONUNBUFFERED":"1"}
 
+    def validate_process_env(self, env):
+        """Fail closed: both targets must belong to this running, guarded project."""
+        from psycopg.conninfo import conninfo_to_dict
+        if any(not isinstance(env.get(key), str) or not env[key].strip()
+               for key in ("DATABASE_URL", "KAFKA_BOOTSTRAP")):
+            raise ValueError("REFUSED: DATABASE_URL and KAFKA_BOOTSTRAP are both required")
+        expected = self.connection_parameters()
+        broker = self.broker_address()
+        try:
+            target = conninfo_to_dict(env["DATABASE_URL"])
+        except Exception:
+            raise ValueError("REFUSED: invalid demo database configuration") from None
+        wanted = {k: str(expected[k]) for k in ("host", "port", "dbname", "user", "password")}
+        if target != wanted or env["KAFKA_BOOTSTRAP"] != broker:
+            raise ValueError("REFUSED: process targets do not match the owned demo project")
+
+    def launch(self, role, host="127.0.0.1", port=8001):
+        require_project(self.project)
+        if role not in ("api", "consumer", "confirmations-consumer"):
+            raise ValueError("REFUSED: unknown demo process")
+        env = self.process_env()
+        self.validate_process_env(env)
+        if role == "api":
+            if host not in ("127.0.0.1", "0.0.0.0") or not 1024 <= port <= 65535:
+                raise ValueError("REFUSED: invalid API bind address or port")
+            env.pop("GROUP_ID", None)
+            command = [sys.executable, "-B", "-m", "uvicorn", "backend.main:app",
+                       "--host", host, "--port", str(port), "--no-access-log"]
+        else:
+            if role == "confirmations-consumer":
+                env["GROUP_ID"] = self.project + "-confirmations"
+                path = ROOT / "confirm" / "consumer.py"
+            else:
+                path = ROOT / "load" / "consumer.py"
+            command = [sys.executable, "-B", str(path)]
+        self.describe_targets(env, role)
+        return subprocess.call(command, cwd=ROOT, env=env)
+
+    def describe_targets(self, env, role="configuration"):
+        # No DSN, password, inherited variables or process-memory inspection.
+        print(f"Demo project={self.project}; process={role}; "
+              f"database=127.0.0.1:{self.db_port}/pharmacy_demo; "
+              f"Kafka={env['KAFKA_BOOTSTRAP']}; group={env.get('GROUP_ID', 'none')}", flush=True)
+
     def status(self):
         containers, _ = self.guard()
         ids = [c["Id"] for c in containers if c["State"]["Running"]]
@@ -546,8 +590,11 @@ def main(argv=None):
         p.add_argument("--bbox", type=float, nargs=4, default=AGGLO_BBOX)
         p.add_argument("--scope", choices=("agglo", "commune"), default="agglo")
         p.add_argument("--commune-id", type=int)
-    for command in ("start", "refresh", "remove", "status", "consumer"):
+    for command in ("start", "refresh", "remove", "status", "consumer", "confirmations-consumer"):
         sub.add_parser(command)
+    api = sub.add_parser("api", help="Launch the API only against this guarded demo project")
+    api.add_argument("--host", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
+    api.add_argument("--port", type=int, default=8001)
     env = sub.add_parser("env")
     env.add_argument("--shell", choices=("powershell", "sh"), default="powershell")
     args = parser.parse_args(argv)
@@ -572,18 +619,21 @@ def main(argv=None):
             project.refresh()
         elif args.command == "status":
             project.status()
-        elif args.command in ("env", "consumer"):
+        elif args.command in ("api", "consumer", "confirmations-consumer"):
+            return project.launch(args.command, getattr(args, "host", "127.0.0.1"), getattr(args, "port", 8001))
+        elif args.command == "env":
             env = project.process_env()
-            if args.command == "consumer":
-                return subprocess.call([sys.executable,"-B",str(ROOT/"load"/"consumer.py")], cwd=ROOT, env=env)
-            for name in ("DATABASE_URL", "KAFKA_BOOTSTRAP", "GROUP_ID"):
-                print((f"$env:{name}='{env[name]}'" if args.shell == "powershell" else f"export {name}='{env[name]}'"))
+            project.validate_process_env(env)
+            project.describe_targets(env)
+            print("Diagnostic only; credentials are injected into child processes, never displayed.")
         return 0
     except KeyboardInterrupt:
         print("Interrupted; dedicated demo data preserved. Removal remains explicit.")
         return 130
     except Exception as exc:
-        print(f"FAIL demo: {type(exc).__name__}: {exc}", file=sys.stderr)
+        # Driver/DB exceptions can contain DSNs or Docker environment values.
+        message = str(exc) if isinstance(exc, ValueError) and str(exc).startswith("REFUSED:") else type(exc).__name__
+        print(f"FAIL demo: {message}", file=sys.stderr)
         return 1
     finally:
         if project:

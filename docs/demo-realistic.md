@@ -31,7 +31,8 @@ port. Pour choisir d'autres ports :
 .\.venv\Scripts\python.exe -B demo/realistic.py --db-port 55433 --kafka-port 59093 start
 ```
 
-L'adresse annoncée par Kafka suit son port. `env`, `consumer`, `refresh`, `status`
+L'adresse annoncée par Kafka suit son port. `env`, `api`, `consumer`,
+`confirmations-consumer`, `refresh`, `status`
 et `remove` retrouvent les ports des conteneurs vérifiés. Pour relancer `start`
 avec des ports personnalisés, fournir les mêmes valeurs.
 
@@ -135,7 +136,58 @@ Attribution à conserver : **© contributeurs OpenStreetMap**, données sous ODb
 avec [lien copyright/licence](https://www.openstreetmap.org/copyright).
 Les données sont communautaires : elles peuvent être incomplètes ou périmées.
 
-## Consommateur et renouvellement des gardes simulées
+## Trois processus distincts : API, gardes et confirmations
+
+La base doit déjà être démarrée et importée. Depuis la racine de cette branche,
+lancer les trois commandes dans trois terminaux séparés (Ctrl+C pour arrêter
+uniquement le processus de son terminal) :
+
+```powershell
+# Terminal 1 : gardes, topic duty-rota
+.\.venv\Scripts\python.exe -B demo/realistic.py consumer
+# Terminal 2 : signalements, topic confirmations
+.\.venv\Scripts\python.exe -B demo/realistic.py confirmations-consumer
+# Terminal 3 : API ; ajouter --host 0.0.0.0 seulement pour le téléphone en LAN privé
+.\.venv\Scripts\python.exe -B demo/realistic.py api --port 8001
+```
+
+`scripts/dev.py back` délègue au même lancement protégé (hôte 0.0.0.0,
+port 8001). `scripts/dev.py duty-consumer` et `confirmations-consumer` sont
+les raccourcis des deux autres commandes. Le menu propose aussi ces actions.
+Ne pas utiliser un ancien worktree pour lancer l'API de cette branche.
+
+Chaque lancement vérifie le nom réservé du projet, les labels, images,
+montages, réseau et ports réellement publiés des deux conteneurs actifs.
+Il reconstruit puis valide ensemble **DATABASE_URL et KAFKA_BOOTSTRAP** pour
+ce seul projet ; une valeur absente, vide ou étrangère fait refuser le lancement.
+Les variables héritées sont ignorées, sans repli vers la base/Kafka habituels.
+Les identifiants sont transmis uniquement par l'environnement du processus enfant.
+
+Pour vérifier la configuration sans écrire en base ni consommer de message :
+
+```powershell
+.\.venv\Scripts\python.exe -B demo/realistic.py env
+```
+
+Cette commande et chaque lancement affichent le même projet, la cible PostgreSQL
+et la cible Kafka, **sans mot de passe ni DSN**. `env --shell powershell|sh`
+reste accepté mais est désormais un diagnostic, pas un script à évaluer.
+Ports par défaut : base 127.0.0.1:55432/pharmacy_demo et Kafka 127.0.0.1:59092.
+Groupes séparés : `night-pharmacy-demo-casablanca-consumer` pour les gardes,
+`night-pharmacy-demo-casablanca-confirmations` pour les signalements.
+Comparer les lignes de lancement des trois terminaux ; aucune lecture des
+variables en mémoire. `/health` confirme seulement que l'API répond.
+
+Un appui envoie `{pharmacy_id, status}` à l'API. L'API crée l'UUID et la date UTC,
+puis attend l'acceptation Kafka. **202 ne garantit pas l'écriture PostgreSQL** :
+le consommateur de confirmations doit tourner. `consumer` seul ne suffit pas.
+La fiche nearest conserve actuellement ses résultats jusqu'à une nouvelle
+recherche ; l'écran de statut relit l'API toutes les cinq secondes.
+Un changement des variables dans un terminal ne reconfigure pas une API déjà
+lancée : arrêter manuellement son ancien processus avant de le relancer.
+Ne jamais déplacer/rejouer les messages du Kafka habituel pour cette démo.
+
+## Renouvellement des gardes simulées
 
 Terminal 1 : le pilote vérifie les conteneurs puis lance le consommateur existant.
 
@@ -143,20 +195,7 @@ Terminal 1 : le pilote vérifie les conteneurs puis lance le consommateur exista
 .\.venv\Scripts\python.exe -B demo/realistic.py consumer
 ```
 
-Équivalent manuel, avec les ports par défaut :
-
-```powershell
-$env:DATABASE_URL='postgresql://demo:demo@127.0.0.1:55432/pharmacy_demo'
-$env:KAFKA_BOOTSTRAP='127.0.0.1:59092'
-$env:GROUP_ID='night-pharmacy-demo-casablanca-consumer'
-.\.venv\Scripts\python.exe -B load/consumer.py
-```
-
-Pour afficher les valeurs vérifiées, notamment après changement de ports :
-`demo/realistic.py env --shell powershell` (ou `--shell sh`). La commande ne
-modifie pas automatiquement l'environnement du terminal.
-
-Terminal 2, avant une démonstration et au moins une fois par jour si elle dure :
+Dans un autre terminal, avant une démonstration et au moins une fois par jour si elle dure :
 
 ```powershell
 .\.venv\Scripts\python.exe -B demo/realistic.py refresh
@@ -192,12 +231,12 @@ clés (pharmacy_id, starts_at) rendent un rejeu idempotent. Import/refresh utili
 un verrou PostgreSQL pour empêcher deux commandes concurrentes. Un état de
 garde actif/futur inattendu fait refuser le renouvellement.
 
-## API et application c1–c3 sans fusion temporaire
+## Application mobile et ancien worktree c1–c3
 
-Le main d'origine ne contient pas encore c1–c3 au moment de préparer ce lot.
-Les scripts et la base peuvent tourner depuis cette branche, tandis que l'API
-et le mobile tournent depuis **un autre worktree détaché**, sans modifier les
-branches existantes ni créer une fusion à pousser :
+La branche intégrée contient l'API et le mobile c1–c3 ; utiliser en priorité
+le lancement protégé ci-dessus. Le worktree détaché ci-dessous est une ancienne
+option de comparaison de c3 : il ne contient pas les confirmations intégrées ni
+ce correctif de lancement. Ne pas l'utiliser pour valider les signalements.
 
 ```powershell
 git fetch origin
@@ -205,20 +244,13 @@ git worktree add --detach ../demo-app-review origin/feature/slice-c-route
 cd ../demo-app-review
 ```
 
-Dans ce worktree, suivre les prérequis Python/Node/Expo de son README, utiliser
-son venv et `npm ci` dans mobile (verrouillage conservé). Pour lancer son API :
-
-```powershell
-$env:DATABASE_URL='postgresql://demo:demo@127.0.0.1:55432/pharmacy_demo'
-# Adapter le port à la valeur affichée par le pilote env.
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001 --no-access-log
-```
-
-Pour le téléphone seulement, sur réseau privé, remplacer l'hôte API par
-0.0.0.0 ; mobile/.env.local de ce worktree contient
+Suivre les prérequis Python/Node/Expo du README de la branche intégrée et
+utiliser `npm ci` dans mobile (verrouillage conservé).
+Pour le téléphone seulement, sur réseau privé, lancer `api --host 0.0.0.0` ;
+mobile/.env.local du dossier où Metro tourne contient
 `EXPO_PUBLIC_API_URL=http://<IP_LAN_DU_PC>:8001`. Rien de personnel dans Git.
 Redémarrer Expo après changement de cette variable ; aucun pare-feu n'est modifié.
-L'API reçoit seule DATABASE_URL ; le mobile reçoit seulement l'adresse HTTP de
+L'API reçoit DATABASE_URL et KAFKA_BOOTSTRAP ; le mobile reçoit seulement l'adresse HTTP de
 l'API, jamais PostgreSQL/Kafka. HTTP local n'est pas chiffré.
 
 Ce protocole n'ajoute pas encore de provenance visible ni le repli d'adresse
@@ -259,6 +291,8 @@ Cette observation ne mesure pas encore le futur import OSM réel.
 ```powershell
 .\.venv\Scripts\python.exe -B tests/test_realistic_demo.py
 .\.venv\Scripts\python.exe -B tests/test_realistic_demo.py --integration
+.\.venv\Scripts\python.exe -B tests/test_demo_launch.py
+.\.venv\Scripts\python.exe -B tests/test_confirmations.py --integration
 ```
 
 L'intégration exige un nouveau projet night-pharmacy-demo-test-<12 hex>, des
@@ -268,6 +302,25 @@ clé Kafka, flux consommateur, renouvellement sans changement, relance des topic
 retrait répété et conservation des ressources Docker préexistantes. Les tests
 nearest, Step 0 et benchmark gardent leurs propres environnements ; aucun n'est
 branché sur cette base. Le problème read_only historique n'est pas contourné.
+
+`test_demo_launch.py` simule Docker et les processus pour vérifier les refus et
+la configuration commune, sans démarrer de service. `test_confirmations.py`
+teste d'abord les messages invalides et les logs, puis crée son propre projet
+`night-pharmacy-demo-test-<12 hex>` avec `--integration`. Ce nom est imposé avant
+toute ressource ; la démo permanente et les noms arbitraires sont refusés.
+L'intégration publie uniquement dans son Kafka neuf, démarre son consommateur
+protégé et vérifie l'insertion, le doublon ignoré, closed puis open strictement
+plus récent dans la vue, les messages invalides ignorés, les offsets et les
+autres données conservées. Le nettoyage est limité aux ressources créées par
+ce test, avec comparaison des ressources Docker préexistantes avant/après.
+Sans `--integration`, les tests Docker sont explicitement annoncés non exécutés.
+Les six messages constatés sur le Kafka habituel ne sont ni lus ni déplacés.
+Sur Docker Desktop chargé, le healthcheck Java Kafka peut dépasser 10 secondes :
+le nouveau test de confirmations génère uniquement dans son répertoire temporaire
+une configuration avec un délai de 60 secondes. Le healthcheck réel, `--wait`
+et tous les contrôles de propriété restent actifs ; aucun Compose versionné ni
+test historique n'est changé. Un dépassement de commande arrête seulement
+l'arbre de processus créé par ce test, avant son nettoyage protégé.
 
 ## Provenance à décider avec l'équipe
 

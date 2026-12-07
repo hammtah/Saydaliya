@@ -17,6 +17,40 @@ Les fichiers prévus dans l'architecture ne doivent pas être créés à l'avanc
 
 ## Prérequis
 
+### Signalements dans la base de démonstration
+
+La démo utilise un PostgreSQL **55432** et un Kafka **59092** distincts du
+projet habituel. Pour une démo déjà initialisée, lancer depuis la racine,
+dans trois terminaux séparés :
+
+```powershell
+.\.venv\Scripts\python.exe -B demo/realistic.py consumer
+.\.venv\Scripts\python.exe -B demo/realistic.py confirmations-consumer
+.\.venv\Scripts\python.exe -B demo/realistic.py api --host 0.0.0.0 --port 8001
+```
+
+Le dernier hôte est réservé au test mobile en réseau privé ; omettre `--host`
+pour écouter seulement sur 127.0.0.1. Aucun pare-feu n'est modifié.
+Les deux consommateurs n'ont pas le même rôle : gardes → `duty_rota`,
+signalements → `confirmations`. Un 202 de l'API signifie accepté par Kafka,
+pas encore enregistré en base. Une nouvelle recherche actualise la fiche.
+
+Chaque commande affiche son projet et les mêmes cibles DB/Kafka, sans mot de
+passe. `demo/realistic.py env` vérifie aussi ces cibles, sans lancer de service.
+Les connexions sont reconstruites depuis les conteneurs possédés : valeur
+absente/vide/étrangère refusée, aucun repli vers 5432/9092. `scripts/dev.py back`
+utilise ce même chemin, et propose `duty-consumer` et `confirmations-consumer`.
+Ne pas relancer une deuxième API sur un port occupé ; arrêter soi-même son
+ancien processus avant de le remplacer. Aucun message Kafka existant n'est
+effacé ni déplacé par ces commandes.
+
+Dans `mobile/.env.local` uniquement :
+`EXPO_PUBLIC_API_URL=http://<IP_LAN_DU_PC>:8001`. Recharger complètement Expo Go.
+Voir [le guide de démo](docs/demo-realistic.md) pour l'initialisation non destructive,
+les ports personnalisés, le renouvellement et les vérifications.
+
+### Outils
+
 - Python 3.12 ou plus récent ; socle vérifié avec Python 3.14.
 - Node.js 22 à partir de 22.13, ou Node.js 24 à partir de 24.3, et npm.
   Node 20 ne convient pas au SDK Expo 58 retenu.
@@ -123,6 +157,8 @@ par le seul démarrage de Metro : il faut vérifier sur un appareil.
 Depuis la racine :
 
 ```powershell
+.\.venv\Scripts\python.exe -B tests/test_demo_launch.py
+.\.venv\Scripts\python.exe -B tests/test_confirmations.py --integration
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_api.py -v
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_routes.py -v
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_slice_b_api.py -v

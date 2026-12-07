@@ -76,10 +76,11 @@ def seed_demo() -> None:
 
 def backend() -> None:
     ensure_venv()
-    env = os.environ.copy()
-    env["DATABASE_URL"] = "postgresql://demo:demo@127.0.0.1:55432/pharmacy_demo"
-    run([str(VENV_PYTHON), "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0",
-         "--port", "8001", "--no-access-log"], env=env)
+    run(DEMO + ["api", "--host", "0.0.0.0", "--port", "8001"])
+
+
+def demo_consumer(confirmations: bool = False) -> None:
+    run(DEMO + ["confirmations-consumer" if confirmations else "consumer"])
 
 
 def lan_ip() -> str:
@@ -156,6 +157,8 @@ def menu() -> None:
         "8": ("Run backend", backend),
         "9": ("Run Expo Go", mobile),
         "10": ("Run nearest benchmark", benchmark),
+        "11": ("Run demo duty consumer", demo_consumer),
+        "12": ("Run demo confirmations consumer", lambda: demo_consumer(True)),
         "0": ("Exit", None),
     }
     while True:
@@ -184,6 +187,8 @@ def main() -> None:
         "seed": seed_demo,
         "back": backend,
         "backend": backend,
+        "duty-consumer": demo_consumer,
+        "confirmations-consumer": lambda: demo_consumer(True),
         "expo": mobile,
         "mobile": mobile,
         "bench": benchmark,
