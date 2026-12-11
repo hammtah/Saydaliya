@@ -11,6 +11,9 @@ type Props = {
   pharmacyName: string;
   source: 'current' | 'demo';
   routeCoordinates?: readonly Position[];
+  compact?: boolean;
+  pharmacies?: readonly (Position & { id: number; name: string; rank: number })[];
+  selectedPharmacyId?: number | null;
 };
 type Maps = typeof import('react-native-maps');
 
@@ -22,11 +25,12 @@ class MapBoundary extends Component<{ children: ReactNode; onFailure(): void }, 
 }
 
 /** Shared, non-interactive preview. Knows neither nearest sessions nor confirmations. */
-export function PharmacyMap({ origin, pharmacy, pharmacyName, source, routeCoordinates }: Props) {
+export function PharmacyMap({ origin, pharmacy, pharmacyName, source, routeCoordinates, compact = false,
+  pharmacies, selectedPharmacyId }: Props) {
   const [width, setWidth] = useState(320);
-  const geometry = getMapGeometry(origin, pharmacy, width, 240, routeCoordinates);
+  const geometry = getMapGeometry(origin, pharmacy, width, 240, routeCoordinates, pharmacies);
   const controller = useMemo(() => createMapLoadController(),
-    [origin?.latitude, origin?.longitude, pharmacy?.latitude, pharmacy?.longitude, source, pharmacyName, routeCoordinates]);
+    [origin?.latitude, origin?.longitude, pharmacy?.latitude, pharmacy?.longitude, source, pharmacyName, routeCoordinates, pharmacies]);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [native, setNative] = useState<{ maps: Maps; attempt: number; controller: typeof controller } | null>(null);
 
@@ -68,7 +72,13 @@ export function PharmacyMap({ origin, pharmacy, pharmacyName, source, routeCoord
                 onMapLoaded={() => controller.loaded(state.attempt)}
                 onMapReady={() => { if (Platform.OS === 'ios') controller.loaded(state.attempt); }}>
                 <module.Marker coordinate={geometry.origin} title={userLabel} pinColor={userColor} />
-                <module.Marker coordinate={geometry.pharmacy} title={pharmacyName} pinColor={colors.primary} />
+                {pharmacies ? pharmacies.map(item => (
+                  <module.Marker key={item.id} coordinate={item} title={`${item.rank}. ${item.name}${item.id === selectedPharmacyId ? ' · sélectionnée' : ''}`}>
+                    <View style={[styles.marker, item.id === selectedPharmacyId && styles.selectedMarker]}>
+                      <Text style={[styles.markerText, item.id === selectedPharmacyId && styles.selectedMarkerText]}>{item.rank}</Text>
+                    </View>
+                  </module.Marker>
+                )) : <module.Marker coordinate={geometry.pharmacy} title={pharmacyName} pinColor={colors.primary} />}
                 <module.Polyline coordinates={geometry.line}
                   strokeColor={colors.surface} strokeWidth={7} geodesic={!routeCoordinates} />
                 <module.Polyline coordinates={geometry.line}
@@ -90,10 +100,10 @@ export function PharmacyMap({ origin, pharmacy, pharmacyName, source, routeCoord
           <Text style={styles.buttonText}>Réessayer la carte</Text>
         </Pressable>
       ) : null}
-      {!fallback && state.status === 'ready' ? (
+      {!compact && !fallback && state.status === 'ready' ? (
         <Text style={styles.caption}>Si le fond reste vide, utilisez « Réessayer la carte ». La fiche reste disponible.</Text>
       ) : null}
-      <Text style={styles.caption}>{routeCoordinates ? 'Tracé routier. Aperçu non interactif.' : 'Liaison directe, sans itinéraire routier. Aperçu non interactif.'}</Text>
+      {!compact ? <Text style={styles.caption}>{routeCoordinates ? 'Tracé routier. Aperçu non interactif.' : 'Liaison directe, sans itinéraire routier. Aperçu non interactif.'}</Text> : null}
     </View>
   );
 }
@@ -113,4 +123,9 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
   buttonText: { ...typography.action, color: colors.primary, textAlign: 'center', maxWidth: '100%', flexShrink: 1 },
   pressed: { backgroundColor: colors.primarySoft },
+  marker: { minWidth: 36, minHeight: 36, padding: spacing.xs, borderRadius: 999, borderWidth: 2,
+    borderColor: colors.primary, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  selectedMarker: { backgroundColor: colors.primary, borderWidth: 3 },
+  markerText: { ...typography.label, color: colors.primary, fontWeight: '700' },
+  selectedMarkerText: { color: colors.surface },
 });

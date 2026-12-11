@@ -60,7 +60,7 @@ export function StatusScreen() {
             <View style={styles.freshness}>
               <FreshnessLabel status={item.last_status} minutesAgo={item.minutes_ago} />
             </View>
-            <ConfirmationPanel pharmacyId={item.id} />
+            <ConfirmationPanel pharmacyId={item.id} onAccepted={report => reportSent(item, report.status)} />
           </View>
         )}
         ListFooterComponent={

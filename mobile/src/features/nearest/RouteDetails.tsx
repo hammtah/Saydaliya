@@ -5,7 +5,7 @@ import type { RouteState } from './SearchProvider';
 import { openAttribution, ROUTE_ATTRIBUTION } from './externalActions';
 import { colors, radii, spacing, typography } from '../../theme';
 
-export function RouteDetails({ route, onRetry }: { route: RouteState; onRetry(): boolean }) {
+export function RouteDetails({ route, onRetry, compact = false }: { route: RouteState; onRetry(): boolean; compact?: boolean }) {
   const [now, setNow] = useState(Date.now());
   const [linkError, setLinkError] = useState<string | null>(null);
   useEffect(() => {
@@ -20,6 +20,7 @@ export function RouteDetails({ route, onRetry }: { route: RouteState; onRetry():
   }, [route.retryAt]);
   const seconds = Math.max(0, Math.ceil(((route.retryAt ?? 0) - now) / 1000));
   const disabled = seconds > 0;
+  if (compact && route.status === 'ready') return null;
   return (
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.title}>Trajet en voiture</Text>
@@ -39,6 +40,7 @@ export function RouteDetails({ route, onRetry }: { route: RouteState; onRetry():
           <Text style={[styles.buttonText, disabled && styles.disabledText]}>Réessayer le trajet</Text>
         </Pressable>
       ) : null}
+      {!compact ? <>
       <Text style={styles.body}>Le calcul transmet la position et la pharmacie au serveur OSRM. Le serveur public de démo conserve des logs.</Text>
       <Text style={styles.body}>Données © contributeurs OpenStreetMap · Calcul d’itinéraire OSRM</Text>
       <View style={styles.links}>
@@ -50,6 +52,7 @@ export function RouteDetails({ route, onRetry }: { route: RouteState; onRetry():
         ))}
       </View>
       {linkError ? <Text selectable accessibilityRole="alert" style={[styles.body, styles.errorText]}>Impossible d’ouvrir le lien : {linkError}</Text> : null}
+      </> : null}
     </View>
   );
 }

@@ -6,10 +6,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNearest } from '../features/nearest/useNearest';
 import { LocationSummary } from '../features/nearest/LocationSummary';
 import { colors, radii, spacing, typography } from '../theme';
+import { DutyFilters } from '../features/duty/DutyFilters';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { state, search, searchDemo } = useNearest();
+  const { state, search, searchDemo, setFilter } = useNearest();
   const navigating = useRef(false);
   const loading = state.status === 'loading' || state.status === 'locating' || state.settingsOpening;
   useFocusEffect(useCallback(() => { navigating.current = false; }, []));
@@ -32,6 +33,7 @@ export default function HomeScreen() {
         <Text accessibilityRole="header" style={styles.title}>Trouvez la plus proche.</Text>
         <Text style={styles.description}>Recherchez une pharmacie ouverte autour de votre position actuelle.</Text>
         <LocationSummary location={null} />
+        <DutyFilters value={state.filter} onChange={setFilter} disabled={loading} />
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: loading, busy: loading }}

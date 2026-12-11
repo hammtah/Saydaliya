@@ -26,14 +26,17 @@ function position(value: unknown): Position | null {
 
 /** Bounds in Mercator space, with a minimum span and the shorter longitude arc. */
 export function getMapGeometry(from: unknown, to: unknown, width = 320, height = 240,
-  path?: readonly Position[]): MapGeometry {
+  path?: readonly Position[], otherPharmacies: readonly Position[] = []): MapGeometry {
   const origin = position(from), pharmacy = position(to);
   if (!origin || !pharmacy) return { ok: false, message: 'Carte indisponible : une position est absente ou invalide.' };
+  if (!Array.isArray(otherPharmacies) || otherPharmacies.some(point => !position(point))) {
+    return { ok: false, message: 'Carte indisponible : une pharmacie a une position invalide.' };
+  }
   if (path && (!Array.isArray(path) || path.length < 2 || path.length > 20000 || path.some(point => !position(point)))) {
     return { ok: false, message: 'Le tracé fourni ne permet pas d’afficher la carte.' };
   }
   const line = path ? path.map(point => position(point)!) : [origin, pharmacy];
-  const points = [origin, pharmacy, ...line];
+  const points = [origin, pharmacy, ...line, ...otherPharmacies];
   if (points.every(point => point.latitude === origin.latitude && wrap(point.longitude - origin.longitude) === 0)) {
     return { ok: false, message: 'Les deux positions sont identiques. La fiche reste disponible sans carte.' };
   }

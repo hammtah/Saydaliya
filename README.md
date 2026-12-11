@@ -4,8 +4,8 @@ Une API FastAPI et une application mobile React Native, Expo et TypeScript pour
 les trois slices. L'API propose `GET /health`, la recherche nearest et les trajets
 de la Slice C, ainsi que les confirmations et la couverture de la Slice B. Le
 mobile recherche depuis la position actuelle, demandée au clic,
-ou depuis une position de démo choisie explicitement. Il affiche la première
-pharmacie et conserve jusqu'à trois résultats en mémoire. c1 ajoute l'ouverture
+ou depuis une position de démo choisie explicitement. Il propose les filtres
+Open now / Garde 24 h et conserve jusqu'à trois résultats sélectionnables en mémoire. c1 ajoute l'ouverture
 du composeur et d'un itinéraire externe Google Maps ; c2 ajoute une carte d'aperçu
 avec la liaison à vol d'oiseau entre la position de recherche et la pharmacie.
 c3 calcule séparément un trajet voiture OSRM et garde cette liaison en repli.
@@ -14,6 +14,10 @@ Le contrôle `/health` ne vérifie ni PostgreSQL ni Kafka et ne nécessite pas D
 **Avant de contribuer, lire [l'architecture commune](docs/architecture.md)**,
 le [brief](docs/saydaliya.md) et le [contrat de données](docs/data-contract.md).
 Les fichiers prévus dans l'architecture ne doivent pas être créés à l'avance.
+
+La fiche, la liste numérotée, les filtres 24 h et le passage local après un
+signalement sont décrits dans [le guide des résultats mobiles](docs/mobile-results.md),
+avec les limites du 202, les tests et la procédure sur téléphone.
 
 ## Prérequis
 
@@ -190,7 +194,7 @@ démo** et indiquée sur le résultat. Le bouton principal demande la position
 actuelle avec `expo-location`, seulement pendant l'utilisation. Aucun accès en
 arrière-plan, aucune dernière position connue utilisée comme secours silencieux.
 La recherche appelle exclusivement
-`GET /api/pharmacies/nearest` avec `filter=open`, via le client HTTP commun.
+`GET /api/pharmacies/nearest` avec le filtre choisi (`open` par défaut, ou `24h`), via le client HTTP commun.
 
 Le hook commun `mobile/src/hooks/useLocation.ts` relit permission et services
 à chaque tentative. Il distingue permission refusée, permission bloquée,
@@ -288,7 +292,7 @@ Ne pas lancer le seed du projet ni les scripts `demo/` pour cet essai.
 5. Choisir explicitement **Utiliser la position de démo**. Attendu :
    **NEAREST DEMO 1**, adresse fictive, téléphone « non disponible »,
    environ **1,11 km à vol d'oiseau**. Les trois IDs conservés sont `[1,2,3]` ;
-   seule la première fiche est affichée. Revenir à l'accueil et refaire une
+   la première fiche est sélectionnée et les autres sont disponibles dans la liste. Revenir à l'accueil et refaire une
    recherche ; vérifier qu'aucune ancienne fiche ne reste visible pendant l'attente.
    Pour le cas sans session, ouvrir à froid le lien Expo Go
    `exp://<IP_LAN_DU_PC>:8081/--/result` (adapter le port Metro indiqué par Expo).

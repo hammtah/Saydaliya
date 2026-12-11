@@ -1,5 +1,6 @@
 /** Formats HTTP communs, alignés sur docs/api-contract.md. */
 export type HealthResponse = { status: 'ok' };
+export type NearestFilter = 'open' | '24h';
 
 export type Position = Readonly<{ latitude: number; longitude: number }>;
 
@@ -28,6 +29,7 @@ export type NearestPharmacy = {
 };
 
 export type ConfirmationStatus = 'open' | 'closed';
+export type AcceptedConfirmation = { pharmacy_id: number; event_id: string; status: ConfirmationStatus };
 
 export type OpenPharmacy = {
   id: number;

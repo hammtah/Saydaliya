@@ -65,23 +65,25 @@ Pharmacy-Garden/
 │       ├── app/
 │       │   ├── _layout.tsx               Socle · Commun — navigation et providers
 │       │   ├── index.tsx                 Présent · Commun — accueil, position réelle ou démo explicite
-│       │   ├── result.tsx                Présent · C — première fiche et signalement Slice B
+│       │   ├── result.tsx                Présent · Commun A/B/C — sélection, carte et signalement
 │       │   ├── status.tsx                Présent · B — état et signalements
 │       │   └── coverage.tsx              Présent · B — écran couverture
 │       ├── api/
 │       │   ├── client.ts                 Socle · Commun — HTTP, EXPO_PUBLIC_API_URL
 │       │   └── types.ts                  Présent · Commun, préparé par C — types des réponses API
 │       ├── components/
-│       │   ├── PharmacyMap.tsx           Présent · Commun, préparé par C pour A/C — aperçu de deux positions
+│       │   ├── PharmacyMap.tsx           Présent · Commun — aperçu simple ou trois repères facultatifs
+│       │   ├── DutyBadge.tsx             Présent · Commun A/C — garde active de 24 h
 │       │   ├── mapGeometry.ts            Présent · Commun — cadrage et cycle de chargement de carte
 │       │   └── mapGeometry.test.cjs      Présent · Commun — coordonnées, cadrage, délai et nouvel essai
 │       ├── hooks/
 │       │   ├── useLocation.ts            Présent · Commun, préparé par C — position et erreurs
 │       │   └── useLocation.test.cjs      Présent · Commun, préparé par C — permission/GPS/réglages simulés
 │       ├── features/
-│       │   ├── duty/DutyFilters.tsx      Prévu · A — Open now / 24h
+│       │   ├── duty/DutyFilters.tsx      Présent · A — sélecteur contrôlé Open now / 24h
 │       │   ├── confirmations/
 │       │   │   ├── ConfirmationPanel.tsx Présent · B — signalement ouvert/fermé
+│       │   │   ├── confirmationActions.ts Présent · B — verrou et acceptation asynchrone
 │       │   │   ├── FreshnessLabel.tsx    Présent · B — âge du signalement
 │       │   │   ├── StatusScreen.tsx      Présent · B — liste et rapports récents
 │       │   │   └── confirmations.test.cjs Présent · B — appels HTTP simulés
@@ -91,7 +93,11 @@ Pharmacy-Garden/
 │       │   └── nearest/
 │       │       ├── SearchProvider.tsx    Présent · C — session, acquisition et démo explicite unique
 │       │       ├── useNearest.ts         Présent · C — accès à la session de recherche
-│       │       ├── PharmacyCard.tsx      Présent · C — présentation du premier résultat
+│       │       ├── PharmacyCard.tsx      Présent · C — fiche sélectionnée et badge
+│       │       ├── DistanceSummary.tsx   Présent · C — distance routière distincte de la distance aérienne
+│       │       ├── NearestList.tsx       Présent · C — trois résultats et sélection explicite
+│       │       ├── SourcesPrivacy.tsx    Présent · C — crédits visibles et détail repliable
+│       │       ├── results*.test.cjs     Présent · Commun A/B/C — états, accessibilité et confidentialité
 │       │       ├── LocationSummary.tsx   Présent · C — source et qualité de la position
 │       │       ├── nearest.test.cjs      Présent · C — tests Node du client et de la session
 │       │       ├── RouteDetails.tsx      Présent · C — état trajet, réessai explicite, attributions
@@ -181,8 +187,9 @@ session. Aucun stockage persistant, historique, log ou paramètre de route Expo
 ne reçoit les coordonnées réelles. Le GET nearest les transporte dans l'URL : HTTP local
 n'est pas chiffré ; lancer l'API avec `--no-access-log` et contrôler les éventuels
 logs externes avant un test réel. Voir le protocole du README.
-L'index et le passage à la pharmacie suivante sont prévus pour la
-suite, sans être implémentés maintenant. Sans session, revenir à l'accueil ;
+La session mémorise selectedId et propose une sélection explicite parmi les
+trois résultats. Après un closed accepté, l'écran passe localement à la suivante
+sans certifier l'écriture asynchrone en base. Sans session, revenir à l'accueil ;
 liste vide, proposer une nouvelle recherche sans la présenter comme une erreur.
 Toute nouvelle recherche efface l'ancien résultat ; un échec le laisse effacé.
 La session bloque les requêtes simultanées ; l'accueil bloque aussi les doubles
@@ -222,8 +229,9 @@ Apple Maps. Le bouton Naviguer ne transmet toujours que la destination pharmacie
 Le mobile appelle notre POST `/api/routes/driving`, jamais le service OSRM
 directement. Le backend ne relit pas la base pour le trajet et ne le calcule
 jamais dans nearest : la fiche reste indépendante. `SearchProvider` déclenche
-une seule demande automatique pour la première pharmacie, puis seulement au
-clic Réessayer le trajet. Le verrou de demande empêche les réessais simultanés ;
+une seule demande automatique pour la première pharmacie, puis pour un changement
+explicite de sélection ou au clic Réessayer le trajet. Le verrou de demande et
+le délai minimal entre sélections empêchent les réessais simultanés ;
 le bouton est proposé uniquement si le trajet est indisponible, remplacé par un
 indicateur pendant la demande et absent après un succès. Annulation et version
 de demande écartent les réponses tardives ; résultat et géométrie sont effacés à la nouvelle recherche
@@ -246,6 +254,31 @@ cette conservation tierce est documentée et annoncée dans l'app. Attributions
 OpenStreetMap/OSRM et lien Corriger la carte restent lisibles et sans positions.
 Les nouveaux tests utilisent un transport OSRM simulé, avec interdiction réseau,
 et les anciens tests mobiles simulent aussi le nouveau calcul automatique.
+
+### Résultats mobiles : extensions communes
+
+Voir [mobile-results.md](mobile-results.md) pour le comportement et les tests.
+Les ajouts présents sont :
+
+- `mobile/src/features/duty/DutyFilters.tsx` : A, contrôlé par l'accueil, sans
+  importer nearest ni appeler l'API ; les valeurs sont dans les types communs.
+- `mobile/src/components/DutyBadge.tsx` : commun A/C, affiche seulement le
+  booléen actif fourni par l'API, pas une propriété permanente de la pharmacie.
+- `mobile/src/features/nearest/DistanceSummary.tsx`, `SourcesPrivacy.tsx`,
+  `NearestList.tsx` : C, présentation distincte des distances, crédits visibles
+  et détail repliable, liste sélectionnable de trois résultats maximum.
+- `mobile/src/features/confirmations/confirmationActions.ts` : B, verrou immédiat
+  et résultat asynchrone du POST. `ConfirmationPanel` expose un callback facultatif
+  en types communs. Seul l'écran relie B à la session C.
+- Les trois nouveaux tests `resultsPresentation.test.cjs`, `resultsSession.test.cjs`
+  et `resultsAccessibility.test.cjs` complètent les suites historiques intactes.
+
+`PharmacyMap` conserve son ancien usage. Les props facultatives compact,
+pharmacies et selectedPharmacyId ajoutent le cadrage/repères multiples sans
+importer une fonctionnalité ni ajouter une interaction de défilement native.
+Les couleurs restent dans theme.ts, les filtres open/24h utilisent le paramètre
+HTTP existant et toute décision open-now reste dans v_open_now. Aucun changement
+de la carte de couverture B ni des contrats PostgreSQL/Kafka/API.
 
 Le benchmark `benchmarks/nearest.py` réutilise `tests/nearest_environment.py`
 sans le modifier. Il crée un projet PostGIS tmpfs possédé, ignore la configuration

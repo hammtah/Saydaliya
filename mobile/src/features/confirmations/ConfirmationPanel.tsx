@@ -1,31 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, sendConfirmation } from '../../api/client';
-import type { ConfirmationStatus } from '../../api/types';
+import type { AcceptedConfirmation } from '../../api/types';
+import { createConfirmationActions } from './confirmationActions';
 import { colors, radii, spacing, typography } from '../../theme';
 
 const reportColors = { open: '#207a45', closed: '#a8322a' };
 
-export function ConfirmationPanel({ pharmacyId }: { pharmacyId: number }) {
-  const [sending, setSending] = useState<ConfirmationStatus | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function send(status: ConfirmationStatus) {
-    if (sending) return;
-    setSending(status);
-    setNotice(null);
-    setError(null);
-    try {
-      await sendConfirmation(pharmacyId, status);
-      setNotice('Signalement transmis. Il sera pris en compte après traitement.');
-    } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : 'Le signalement n’a pas pu être envoyé.');
-    } finally {
-      setSending(null);
-    }
-  }
+export function ConfirmationPanel({ pharmacyId, onAccepted }: {
+  pharmacyId: number; onAccepted?: (report: AcceptedConfirmation) => void;
+}) {
+  const callback = useRef(onAccepted);
+  callback.current = onAccepted;
+  const actions = useMemo(() => createConfirmationActions(pharmacyId, report => callback.current?.(report)), [pharmacyId]);
+  const { sending, notice, error } = useSyncExternalStore(actions.subscribe, actions.getSnapshot, actions.getSnapshot);
+  useEffect(() => { actions.activate(); return () => actions.dispose(); }, [actions]);
 
   return (
     <View style={styles.container}>
@@ -39,7 +28,7 @@ export function ConfirmationPanel({ pharmacyId }: { pharmacyId: number }) {
               accessibilityRole="button"
               accessibilityState={{ disabled: sending !== null, busy: sending === status }}
               disabled={sending !== null}
-              onPress={() => { void send(status); }}
+              onPress={() => { void actions.send(status); }}
               style={({ pressed }) => [
                 styles.button,
                 { borderColor: reportColors[status] },
@@ -47,7 +36,7 @@ export function ConfirmationPanel({ pharmacyId }: { pharmacyId: number }) {
                 sending !== null && styles.disabled,
               ]}
             >
-              <Text style={[styles.buttonText, { color: reportColors[status] }]}>
+              <Text style={[styles.buttonText, { color: reportColors[status] }, sending !== null && styles.disabledText]}>
                 {sending === status ? 'Envoi…' : label}
               </Text>
             </Pressable>
@@ -70,7 +59,8 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   pressed: { backgroundColor: colors.primarySoft },
-  disabled: { opacity: 0.6 },
+  disabled: { backgroundColor: colors.disabledBackground, borderColor: colors.disabledBackground },
+  disabledText: { color: colors.disabledText },
   buttonText: { ...typography.action, textAlign: 'center' },
   notice: { ...typography.caption, color: colors.primary },
   error: { ...typography.caption, color: colors.error },

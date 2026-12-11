@@ -12,12 +12,16 @@ import { RouteDetails } from '../features/nearest/RouteDetails';
 import { positionsFromGeoJson } from '../components/mapGeometry';
 import { colors, radii, spacing, typography } from '../theme';
 import { ConfirmationPanel } from '../features/confirmations/ConfirmationPanel';
+import { SourceCredits, SourcesPrivacy } from '../features/nearest/SourcesPrivacy';
+import { NearestList } from '../features/nearest/NearestList';
 
 export default function ResultScreen() {
   const router = useRouter();
-  const { state, search, searchDemo, retry, retryRoute, openSettings } = useNearest();
+  const { state, search, searchDemo, retry, retryRoute, openSettings, selectPharmacy, acceptedConfirmation } = useNearest();
   const loading = state.status === 'loading' || state.status === 'locating' || state.settingsOpening;
-  const first = state.status === 'success' ? state.results[0] : undefined;
+  const first = state.status === 'success' ? state.results.find(row => row.id === state.selectedId) : undefined;
+  const mapPharmacies = useMemo(() => state.results.map((row, index) => ({ id: row.id, name: row.name,
+    latitude: row.latitude, longitude: row.longitude, rank: index + 1 })), [state.results]);
   const routeCoordinates = useMemo(() => state.route.data
     ? positionsFromGeoJson(state.route.data.geometry.coordinates) : undefined, [state.route.data]);
 
@@ -25,6 +29,7 @@ export default function ResultScreen() {
     <SafeAreaView style={styles.screen} edges={['bottom', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
         <LocationSummary location={state.location} />
+        {state.reportNotice ? <Text accessibilityLiveRegion="polite" style={styles.body}>{state.reportNotice}</Text> : null}
 
         {state.status === 'loading' || state.status === 'locating' ? (
           <View style={styles.panel} accessibilityLiveRegion="polite">
@@ -52,15 +57,21 @@ export default function ResultScreen() {
           </View>
         ) : first ? (
           <>
-            <PharmacyCard pharmacy={first} route={state.route.data} />
-            <RouteDetails route={state.route} onRetry={retryRoute} />
-            <ConfirmationPanel pharmacyId={first.id} />
+            <PharmacyCard pharmacy={first} route={state.route.data} routeStatus={state.route.status}
+              isDemo={state.source === 'demo'} rank={state.results.findIndex(row => row.id === first.id) + 1} />
+            <RouteDetails route={state.route} onRetry={retryRoute} compact />
+            <NearestList pharmacies={state.results} selectedId={state.selectedId} onSelect={selectPharmacy}
+              busy={state.route.status === 'loading' || state.refreshing}
+              lockedUntil={Math.max(state.selectionReadyAt, state.route.retryAt ?? 0)} />
             <PharmacyMap origin={state.origin} pharmacy={first} pharmacyName={first.name} source={state.source}
-              routeCoordinates={routeCoordinates} />
+              routeCoordinates={routeCoordinates} pharmacies={mapPharmacies} selectedPharmacyId={state.selectedId} compact />
+            <SourceCredits />
+            <ConfirmationPanel key={`${state.searchId}:${first.id}`} pharmacyId={first.id} onAccepted={acceptedConfirmation} />
           </>
         ) : (
           <View style={styles.panel} accessibilityLiveRegion="polite">
-            <Text accessibilityRole="header" style={styles.title}>Aucune pharmacie ouverte trouvée</Text>
+            <Text accessibilityRole="header" style={styles.title}>{state.filter === '24h'
+              ? 'Aucune pharmacie en garde de 24 h trouvée' : 'Aucune pharmacie ouverte trouvée'}</Text>
             <Text style={styles.body}>Aucun résultat pour cette recherche. Vous pouvez réessayer dans un instant.</Text>
           </View>
         )}
@@ -95,6 +106,7 @@ export default function ResultScreen() {
           style={({ pressed }) => [styles.secondaryButton, pressed && styles.secondaryPressed, loading && styles.buttonDisabled]}>
           <Text style={[styles.secondaryText, loading && styles.disabledText]}>{state.source === 'demo' ? 'Utiliser ma position' : 'Utiliser la position de démo'}</Text>
         </Pressable>
+        {first ? <SourcesPrivacy showCredits={false} /> : null}
       </ScrollView>
     </SafeAreaView>
   );

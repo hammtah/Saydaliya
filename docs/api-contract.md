@@ -165,8 +165,9 @@ URL externe, réponse OSRM brute ou exception interne n'est renvoyée.
   HTTP, défaut une seconde si invalide). Le limiteur ne garde que des temps,
   aucune position. Mode public : une API commune, **un seul worker**. Plusieurs
   processus/PC ne partagent pas ce limiteur ; coordonner l'équipe ou héberger OSRM.
-- Le mobile lance une demande pour la première pharmacie affichée, puis seulement
-  sur le bouton explicite Réessayer le trajet, visible uniquement si le temps
+- Le mobile lance une demande pour la première pharmacie affichée, puis après
+  un changement explicite de sélection dans les trois résultats ou sur le bouton
+  explicite Réessayer le trajet, visible uniquement si le temps
   est indisponible (absent pendant le calcul et après un succès). Décompter `Retry-After` ne déclenche
   jamais de requête. Délai mobile : 5 secondes. Nouvelle recherche/fermeture :
   AbortController et rejet des réponses tardives, positions et tracés effacés.

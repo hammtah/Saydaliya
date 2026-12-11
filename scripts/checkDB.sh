@@ -1,0 +1,1 @@
+docker compose -f demo/compose.realistic.yml -p night-pharmacy-demo-casablanca exec -T db psql -U demo -d pharmacy_demo -X -c "SELECT * FROM confirmations ORDER BY confirmed_at DESC LIMIT 5;"

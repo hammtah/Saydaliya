@@ -1,5 +1,5 @@
 import type {
-  ConfirmationStatus, CoverageGeometry, CoverageResponse, HealthResponse, NearestPharmacy,
+  ConfirmationStatus, CoverageGeometry, CoverageResponse, HealthResponse, NearestFilter, NearestPharmacy,
   OpenPharmacy, Position, RecentConfirmation, RouteResponse,
 } from './types';
 
@@ -86,7 +86,7 @@ async function requestJson(path: string, signal?: AbortSignal,
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (signal?.aborted) throw new ApiError('cancelled');
-    if (timedOut) throw new ApiError(options ? 'route_timeout' : 'timeout');
+    if (timedOut) throw new ApiError(path === '/api/routes/driving' ? 'route_timeout' : 'timeout');
     if (error instanceof SyntaxError) throw new ApiError('invalid_response');
     throw new ApiError('network');
   } finally {
@@ -117,9 +117,9 @@ function isPharmacy(value: unknown): value is NearestPharmacy {
       && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(row.last_confirmed_at)));
 }
 
-export async function getNearest(position: Position, signal?: AbortSignal): Promise<NearestPharmacy[]> {
+export async function getNearest(position: Position, signal?: AbortSignal, filter: NearestFilter = 'open'): Promise<NearestPharmacy[]> {
   const query = new URLSearchParams({
-    lat: String(position.latitude), lon: String(position.longitude), filter: 'open',
+    lat: String(position.latitude), lon: String(position.longitude), filter,
   });
   const body = await requestJson(`/api/pharmacies/nearest?${query.toString()}`, signal);
   if (!Array.isArray(body) || !body.every(isPharmacy)) throw new ApiError('invalid_response');

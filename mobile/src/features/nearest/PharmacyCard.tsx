@@ -3,10 +3,14 @@ import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { DrivingRoute, NearestPharmacy } from '../../api/types';
 import { createExternalActions } from './externalActions';
-import { formatDistance, formatMinutes } from './routeFormatting';
+import { DistanceSummary } from './DistanceSummary';
+import type { RouteState } from './SearchProvider';
+import { DutyBadge } from '../../components/DutyBadge';
 import { colors, radii, spacing, typography } from '../../theme';
 
-export function PharmacyCard({ pharmacy, route }: { pharmacy: NearestPharmacy; route?: DrivingRoute | null }) {
+export function PharmacyCard({ pharmacy, route, routeStatus, isDemo = false, rank = 1 }: {
+  pharmacy: NearestPharmacy; route?: DrivingRoute | null; routeStatus?: RouteState['status']; isDemo?: boolean; rank?: number;
+}) {
   // A new result gets a new action state, including when the pharmacy ID is unchanged.
   const actions = useMemo(() => createExternalActions(pharmacy), [pharmacy]);
   const state = useSyncExternalStore(actions.subscribe, actions.getSnapshot, actions.getSnapshot);
@@ -22,27 +26,20 @@ export function PharmacyCard({ pharmacy, route }: { pharmacy: NearestPharmacy; r
     });
     return () => { subscription.remove(); actions.releasePending(); };
   }, [actions]);
-  const distance = formatDistance(route?.distance_m ?? pharmacy.distance_m);
 
   return (
     <View style={styles.card}>
-      <Text style={styles.eyebrow}>LA PLUS PROCHE</Text>
+      <Text style={styles.eyebrow}>{rank === 1 ? 'LA PLUS PROCHE' : `PHARMACIE SÉLECTIONNÉE · ${rank}`}</Text>
       <Text accessibilityRole="header" style={styles.name}>{pharmacy.name}</Text>
-      <View style={styles.distanceBlock}>
-        <Text style={styles.distance}>{distance}</Text>
-        <Text style={styles.caption}>{route ? 'par la route · voiture' : 'à vol d’oiseau'}</Text>
-        {route ? <>
-          <Text style={styles.value}>Durée estimée : {formatMinutes(route.duration_s)} · hors trafic</Text>
-          <Text style={styles.caption}>{formatDistance(pharmacy.distance_m)} à vol d’oiseau</Text>
-        </> : null}
-      </View>
+      <DutyBadge active={pharmacy.has_active_24h_duty} />
+      <DistanceSummary airDistanceM={pharmacy.distance_m} route={route} status={routeStatus} />
       <View style={styles.details}>
         <Text style={styles.label}>Adresse</Text>
-        <Text selectable style={styles.value}>{pharmacy.address}</Text>
+        <Text selectable style={styles.value}>{pharmacy.address.trim() || 'Adresse non disponible'}</Text>
         <Text style={styles.label}>Téléphone</Text>
         <Text selectable style={styles.value}>{phone || 'non disponible'}</Text>
       </View>
-      {phone === '0000000000' ? (
+      {isDemo && phone === '0000000000' ? (
         <Text style={styles.caption}>Numéro fictif de démonstration : ne lancez pas l’appel.</Text>
       ) : null}
       <View style={styles.actions}>
@@ -74,8 +71,6 @@ const styles = StyleSheet.create({
     gap: spacing.lg, borderTopWidth: 4, borderTopColor: colors.primary },
   eyebrow: { ...typography.eyebrow, color: colors.secondaryText },
   name: { ...typography.pharmacyName, color: colors.text, flexShrink: 1 },
-  distanceBlock: { borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: spacing.lg, gap: spacing.xs },
-  distance: { ...typography.distance, color: colors.primary, flexShrink: 1 },
   caption: { ...typography.small, color: colors.secondaryText },
   details: { gap: spacing.sm },
   label: { ...typography.label, color: colors.secondaryText, marginTop: spacing.xs },
